@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>排序算法可视化实验室</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 28px;
+        font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+        background: #fafaf9;
+        color: #18181b;
+      }
+      .wrap { max-width: 820px; margin: 0 auto; }
+      h1 { font-size: 24px; margin: 0 0 8px; }
+      h2 { font-size: 17px; margin-top: 24px; }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        background: #ffffff;
+        border: 1px solid #e4e4e7;
+        padding: 12px 16px;
+        border-radius: 10px;
+        margin: 14px 0;
+      }
+      button, select {
+        padding: 6px 12px;
+        border-radius: 8px;
+        border: 1px solid #d4d4d8;
+        background: #fff;
+        cursor: pointer;
+        font-size: 13px;
+      }
+      button.primary {
+        background: #d97706;
+        border-color: #d97706;
+        color: #fff;
+        font-weight: 600;
+      }
+      canvas {
+        width: 100%;
+        height: 260px;
+        background: #18181b;
+        border-radius: 12px;
+        display: block;
+      }
+      .stats {
+        margin-top: 10px;
+        font-size: 13px;
+        color: #52525b;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>排序算法可视化实验室</h1>
+      <p style="color:#52525b;font-size:14px;">
+        浅色原稿页面示例：可用于测试 Mica 工具栏中的「原稿样式 / 柔和暗化 / 智能深色」三档模式与 Canvas 保护。
+      </p>
+
+      <h2>1. 算法控制面板</h2>
+      <div class="controls">
+        <select id="algoSelect">
+          <option value="bubble">冒泡排序 (Bubble Sort)</option>
+          <option value="insertion">插入排序 (Insertion Sort)</option>
+          <option value="selection">选择排序 (Selection Sort)</option>
+        </select>
+        <button id="shuffleBtn">随机打乱</button>
+        <button id="runBtn" class="primary">开始演示</button>
+      </div>
+
+      <h2>2. Canvas 实时动画区</h2>
+      <canvas id="board" width="760" height="260"></canvas>
+      <div class="stats" id="stats">就绪 · 共 24 个元素</div>
+    </div>
+
+    <script>
+      const canvas = document.getElementById('board');
+      const ctx = canvas.getContext('2d');
+      const statsEl = document.getElementById('stats');
+      const algoSelect = document.getElementById('algoSelect');
+
+      let arr = [];
+      let sorting = false;
+      let compareCount = 0;
+
+      function resetArray() {
+        sorting = false;
+        compareCount = 0;
+        arr = Array.from({ length: 24 }, () => Math.floor(Math.random() * 190) + 25);
+        statsEl.textContent = '已重置 · 共 ' + arr.length + ' 个元素';
+        draw(-1, -1);
+      }
+
+      function draw(hiA, hiB) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        const w = canvas.width / arr.length;
+        for (let i = 0; i < arr.length; i++) {
+          ctx.fillStyle = i === hiA || i === hiB ? '#fbbf24' : '#38bdf8';
+          const h = arr[i];
+          ctx.fillRect(i * w + 4, canvas.height - h - 16, w - 8, h);
+        }
+      }
+
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+      async function runSort() {
+        if (sorting) return;
+        sorting = true;
+        compareCount = 0;
+        const algo = algoSelect.value;
+
+        if (algo === 'bubble') {
+          for (let i = 0; i < arr.length && sorting; i++) {
+            for (let j = 0; j < arr.length - i - 1 && sorting; j++) {
+              compareCount++;
+              if (arr[j] > arr[j + 1]) {
+                [arr[j], arr[j + 1]] = [arr[j + 1], arr[j]];
+              }
+              draw(j, j + 1);
+              statsEl.textContent = '比较次数: ' + compareCount;
+              await sleep(25);
+            }
+          }
+        } else if (algo === 'selection') {
+          for (let i = 0; i < arr.length && sorting; i++) {
+            let minIdx = i;
+            for (let j = i + 1; j < arr.length && sorting; j++) {
+              compareCount++;
+              if (arr[j] < arr[minIdx]) minIdx = j;
+              draw(i, j);
+              statsEl.textContent = '比较次数: ' + compareCount;
+              await sleep(25);
+            }
+            [arr[i], arr[minIdx]] = [arr[minIdx], arr[i]];
+          }
+        } else {
+          for (let i = 1; i < arr.length && sorting; i++) {
+            let key = arr[i];
+            let j = i - 1;
+            while (j >= 0 && arr[j] > key && sorting) {
+              compareCount++;
+              arr[j + 1] = arr[j];
+              j--;
+              draw(j + 1, i);
+              statsEl.textContent = '比较次数: ' + compareCount;
+              await sleep(25);
+            }
+            arr[j + 1] = key;
+          }
+        }
+        sorting = false;
+        draw(-1, -1);
+      }
+
+      document.getElementById('shuffleBtn').onclick = resetArray;
+      document.getElementById('runBtn').onclick = runSort;
+      resetArray();
+    </script>
+  </body>
+</html>

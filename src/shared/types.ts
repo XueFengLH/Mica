@@ -1,0 +1,139 @@
+export type NetworkMode = 'online-cache' | 'strict-offline' | 'allowlist'
+
+export type DarkModePreference = 'original' | 'dim' | 'smart-dark'
+
+export type DocKind = 'html' | 'markdown'
+
+export interface TextQuoteSelector {
+  type: 'TextQuoteSelector'
+  exact: string
+  prefix?: string
+  suffix?: string
+}
+
+export interface AnnotationItem {
+  id: string
+  color: string
+  note?: string
+  selector: TextQuoteSelector
+  createdAt: string
+  updatedAt: string
+}
+
+export interface MicaSidecar {
+  schemaVersion: 1
+  docId: string
+  sha256: string
+  title?: string
+  tags: string[]
+  autoFeatures: string[]
+  prompt?: string
+  sourceModel?: string
+  sourceUrl?: string
+  darkMode: DarkModePreference
+  state: Record<string, string>
+  annotations: AnnotationItem[]
+  createdAt: string
+  updatedAt: string
+}
+
+export interface VaultFileNode {
+  id: string
+  name: string
+  relPath: string
+  type: 'dir' | DocKind
+  docId?: string
+  title?: string
+  tags?: string[]
+  autoFeatures?: string[]
+  hasNote?: boolean
+  thumbnailUrl?: string
+  updatedAt?: string
+  children?: VaultFileNode[]
+}
+
+export interface VaultDocSummary {
+  docId: string
+  relPath: string
+  name: string
+  kind: DocKind
+  title: string
+  tags: string[]
+  autoFeatures: string[]
+  prompt?: string
+  sourceModel?: string
+  darkMode: DarkModePreference
+  hasNote: boolean
+  thumbnailUrl?: string
+  updatedAt: string
+}
+
+export interface SearchResultItem {
+  docId: string
+  relPath: string
+  title: string
+  kind: DocKind
+  snippet: string
+  tags: string[]
+  score: number
+}
+
+export interface BacklinkItem {
+  docId: string
+  relPath: string
+  title: string
+  kind: DocKind
+}
+
+export interface NetworkEventItem {
+  url: string
+  status: 'hit' | 'fetched' | 'blocked' | 'error'
+  timestamp: number
+}
+
+export interface DocNetworkStats {
+  cachedHits: number
+  fetchedAndCached: number
+  blocked: number
+  recentEvents: NetworkEventItem[]
+}
+
+export interface HeadingItem {
+  level: number
+  text: string
+  index: number
+}
+
+export interface DocMetaUpdate {
+  title?: string
+  tags?: string[]
+  prompt?: string
+  sourceModel?: string
+  sourceUrl?: string
+  darkMode?: DarkModePreference
+}
+
+export interface VaultSnapshot {
+  rootPath: string
+  name: string
+  tree: VaultFileNode[]
+  docs: VaultDocSummary[]
+  networkMode: NetworkMode
+}
+
+export interface ImportHtmlPayload {
+  html: string
+  filename?: string
+  targetDir?: string
+  prompt?: string
+  sourceModel?: string
+  tags?: string[]
+}
+
+export interface DocDetailResponse {
+  doc: VaultDocSummary
+  sidecar: MicaSidecar | null
+  markdownContent?: string
+  noteContent: string
+  backlinks: BacklinkItem[]
+}
