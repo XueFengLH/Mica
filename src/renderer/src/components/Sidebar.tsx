@@ -443,7 +443,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 openContextMenuAt(e.clientX, e.clientY, node)
               }}
               style={{ paddingLeft: `${6 + depth * 12}px` }}
-              className={`group flex w-full items-center gap-1 rounded-md py-1 pr-1 text-xs transition ${
+              className={`group flex h-7 w-full items-center gap-1 rounded-md pr-1 text-xs transition-colors ${
                 isDropHover
                   ? 'bg-amber-400/15 text-amber-200 ring-1 ring-amber-400/45'
                   : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
@@ -452,7 +452,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 type="button"
                 onClick={() => toggleDir(node.relPath)}
-                className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
                 title={node.relPath}
               >
                 {expanded ? (
@@ -467,21 +467,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
                 <span className="truncate font-medium text-zinc-300/90">{node.name}</span>
               </button>
-              <span className="px-1 text-[10px] text-zinc-600 tabular-nums group-hover:hidden">
-                {docCount}
-              </span>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  const rect = e.currentTarget.getBoundingClientRect()
-                  openContextMenuAt(rect.right - 4, rect.bottom + 4, node)
-                }}
-                className="hidden shrink-0 rounded p-0.5 text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200 group-hover:block"
-                title="目录操作"
-              >
-                <MoreHorizontal className="h-3.5 w-3.5" />
-              </button>
+              <div className="relative flex h-5 w-5 shrink-0 items-center justify-center">
+                <span className="pointer-events-none text-[10px] text-zinc-600 tabular-nums transition-opacity group-hover:opacity-0">
+                  {docCount}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    openContextMenuAt(rect.right - 4, rect.bottom + 4, node)
+                  }}
+                  className="pointer-events-none absolute inset-0 flex items-center justify-center rounded text-zinc-500 opacity-0 transition-opacity hover:bg-white/[0.08] hover:text-zinc-200 group-hover:pointer-events-auto group-hover:opacity-100"
+                  title="目录操作"
+                >
+                  <MoreHorizontal className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
             {expanded && (
@@ -539,7 +541,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             openContextMenuAt(e.clientX, e.clientY, node)
           }}
           style={{ paddingLeft: `${8 + depth * 12}px` }}
-          className={`group relative flex w-full items-center gap-1 rounded-md pr-1 text-xs transition ${
+          className={`group relative flex h-7 w-full items-center gap-1 rounded-md pr-1 text-xs transition-colors ${
             isActive
               ? 'bg-white/[0.08] font-medium text-zinc-100'
               : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
@@ -557,7 +559,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               e.stopPropagation()
               startRename(node)
             }}
-            className="flex min-w-0 flex-1 items-center gap-2 py-1.5 pl-1 text-left"
+            className="flex h-full min-w-0 flex-1 items-center gap-2 pl-1 text-left"
             title={`${node.relPath}（拖拽可移动 · Ctrl+点击右侧分屏）`}
           >
             <DocIcon kind={node.type} active={isActive} />
@@ -565,11 +567,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
           {node.hasNote && (
             <span
-              className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/75 group-hover:hidden"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/75 transition-opacity group-hover:opacity-0"
               title="包含伴随笔记"
             />
           )}
-          <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+          <div className="pointer-events-none flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
             {node.docId && (
               <button
                 type="button"
@@ -611,7 +613,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div key={node.fullPath}>
           <div
             style={{ paddingLeft: `${6 + depth * 12}px` }}
-            className={`group flex w-full items-center gap-1 rounded-md py-1 pr-1.5 text-xs transition ${
+            className={`group flex h-7 w-full items-center gap-1 rounded-md pr-1.5 text-xs transition-colors ${
               active
                 ? 'bg-amber-400/15 font-medium text-amber-200 ring-1 ring-amber-400/35'
                 : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
@@ -882,7 +884,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           return (
                             <div
                               key={doc.docId}
-                              className={`group relative flex w-full items-center gap-1.5 rounded-md px-2 text-xs transition ${
+                              className={`group relative flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-xs transition-colors ${
                                 active
                                   ? 'bg-white/[0.08] font-medium text-zinc-100'
                                   : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-200'
@@ -896,7 +898,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                 onClick={(e) =>
                                   onSelectDoc(doc.docId, { splitRight: e.ctrlKey || e.metaKey })
                                 }
-                                className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
+                                className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
                                 title={doc.relPath}
                               >
                                 <DocIcon kind={doc.kind} active={active} />
@@ -905,7 +907,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <button
                                 type="button"
                                 onClick={() => onSelectDoc(doc.docId, { splitRight: true })}
-                                className="hidden shrink-0 rounded p-0.5 text-zinc-400 hover:bg-white/[0.08] hover:text-amber-300 group-hover:block"
+                                className="pointer-events-none shrink-0 rounded p-0.5 text-zinc-400 opacity-0 transition-opacity hover:bg-white/[0.08] hover:text-amber-300 group-hover:pointer-events-auto group-hover:opacity-100"
                                 title="在右侧分屏打开"
                               >
                                 <Columns2 className="h-3 w-3" />
