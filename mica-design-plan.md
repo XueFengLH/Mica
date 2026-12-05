@@ -104,12 +104,12 @@ MyKnowledgeVault/
                                    | IPC / postMessage Bridge
 +----------------------------------v------------------------------------+
 |                      Sandboxed HTML Runtime                           |
-|  独立 Origin (mica-doc://<id>/) + 注入 mica-bridge.js + 状态代理       |
+| **独立 Origin 沙箱** (`http://<docId>.localhost:<port>/`) + 注入 `mica-bridge.js` |
 +----------------------------------+------------------------------------+
                                    | Custom Protocol Intercept
 +----------------------------------v------------------------------------+
 |                         Core Engine (Local)                           |
-|  [导入与离线缓存器]  [HTML AST 解析器]  [SQLite FTS5 + 关系索引]  [文件监听] |
+|  [导入与离线缓存器]  [HTML/JSX 解析器]  [rusqlite FTS5 + 关系索引]  [notify监听] |
 +----------------------------------+------------------------------------+
                                    |
 +----------------------------------v------------------------------------+
@@ -129,13 +129,12 @@ MyKnowledgeVault/
 
 ### 3. 核心技术栈清单
 
-- **桌面端与前端**：Electron（或 Tauri 2）+ Vite + React + TypeScript + Tailwind CSS
+- **桌面端与前端**：**Tauri 2.x**（Rust 后端 + 系统 WebView2 / WKWebView，已全面采用）+ Vite + React 19 + TypeScript + Tailwind CSS v4
 - **多标签/分屏布局引擎**：`Dockview`（原生支持 VS Code / Obsidian 级自由拖拽分屏）
 - **伴随笔记 & HTML 源码编辑器**：`CodeMirror 6`（Obsidian 同款，轻量且可扩展 Markdown Live Preview）
 - **知识图谱 & 白板**：`Sigma.js` 或 `Cytoscape.js`（图谱）+ `React Flow`（无限白板）
-- **本地索引与搜索**：`SQLite`（基于 WASM `node-sqlite3-wasm`，零原生 C++ 编译依赖）+ `FTS5` + Node/Chromium 内置 `Intl.Segmenter` 中文分词；进阶可加向量索引支持本地语义检索
-- **HTML 解析**：`parse5`（静态快速解析）+ 离屏沙箱 DOM 提取（兼容动态 React/Vue 渲染）
-- **沙箱渲染载体**：独立 Origin 跨域 `<iframe sandbox>`（配合独立协议与进程隔离，规避 `WebContentsView` 原生视图遮挡命令面板与 Dockview 浮层的问题；白板卡片默认缩略图按需激活）
+- **本地索引与搜索**：Rust `rusqlite`（`bundled` SQLite + `FTS5` + `BM25`）+ 中英文双字切分；进阶可加向量索引支持本地语义检索
+- **沙箱与离线缓存**：嵌入式本地服务（`tiny_http` + `http://<docId>.localhost:<port>/` 独立 Origin）+ HTML/CSS/Fetch 外链透明代理重写（`.mica/assets/`）+ 本地预打包 `sucrase.mjs` / `react.mjs` 驱动 `.jsx/.tsx` 离线运行
 
 ---
 

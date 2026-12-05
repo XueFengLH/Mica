@@ -121,4 +121,15 @@ await build({
   outfile: path.join(outDir, 'lucide-react.mjs')
 })
 
+// 5. sucrase browser ESM compiler for offline .jsx/.tsx transpilation inside sandbox
+await build({
+  ...commonConfig,
+  stdin: {
+    contents: `import { transform } from 'sucrase'; export { transform };`,
+    resolveDir: rootDir,
+    loader: 'js'
+  },
+  outfile: path.join(outDir, 'sucrase.mjs')
+})
+
 console.log('[build-jsx-vendor] Built ESM vendor bundles into', outDir)

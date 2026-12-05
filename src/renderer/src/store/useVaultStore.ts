@@ -21,6 +21,7 @@ interface WorkspaceBridge {
 
 interface VaultStoreState {
   snapshot: VaultSnapshot | null
+  serverPort: number
   activeDocId: string | null
   selectedTags: string[]
   sidebarVisible: boolean
@@ -64,6 +65,7 @@ function stripExt(name: string): string {
 
 export const useVaultStore = create<VaultStoreState>((set, get) => ({
   snapshot: null,
+  serverPort: 0,
   activeDocId: null,
   selectedTags: [],
   sidebarVisible: true,
@@ -85,11 +87,12 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   init: async () => {
     set({ isLoading: true, errorMessage: null })
     try {
-      const [snapshot, stats] = await Promise.all([
+      const [snapshot, stats, serverPort] = await Promise.all([
         window.mica.getVaultSnapshot(),
-        window.mica.getNetworkStats()
+        window.mica.getNetworkStats(),
+        window.mica.getServerPort()
       ])
-      set({ snapshot, networkStats: stats, isLoading: false })
+      set({ snapshot, networkStats: stats, serverPort, isLoading: false })
     } catch (err) {
       set({
         isLoading: false,

@@ -20,6 +20,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
 }) => {
   const docId = params.docId
   const snapshot = useVaultStore((s) => s.snapshot)
+  const serverPort = useVaultStore((s) => s.serverPort)
   const networkStats = useVaultStore((s) => s.networkStats)
   const setNetworkMode = useVaultStore((s) => s.setNetworkMode)
   const openDoc = useVaultStore((s) => s.openDoc)
@@ -106,6 +107,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
     <div className="flex h-full w-full min-w-0 overflow-hidden bg-zinc-950">
       <HtmlViewer
         detail={detail}
+        serverPort={serverPort}
         networkMode={snapshot?.networkMode ?? 'online-cache'}
         networkStats={networkStats}
         showOutline={showOutline}

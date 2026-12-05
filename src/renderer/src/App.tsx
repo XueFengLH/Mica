@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
   DockviewReact,
   themeDark,
@@ -202,11 +203,40 @@ export const App: React.FC = () => {
     const unsubStats = window.mica.onNetworkStatsChanged((stats) => {
       setNetworkStats(stats)
     })
+
+    let unlistenDragDrop: (() => void) | null = null
+    let cancelled = false
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === 'enter' || event.payload.type === 'over') {
+          setIsDraggingFiles(true)
+        } else if (event.payload.type === 'drop') {
+          setIsDraggingFiles(false)
+          if (event.payload.paths.length > 0) {
+            void importFilePaths(event.payload.paths)
+          }
+        } else {
+          setIsDraggingFiles(false)
+        }
+      })
+      .then((unlisten) => {
+        if (cancelled) {
+          unlisten()
+        } else {
+          unlistenDragDrop = unlisten
+        }
+      })
+      .catch(() => {
+        // Ignore if running outside Tauri webview during web-only checks
+      })
+
     return () => {
+      cancelled = true
       unsubVault()
       unsubStats()
+      if (unlistenDragDrop) unlistenDragDrop()
     }
-  }, [init, refreshSnapshot, setNetworkStats])
+  }, [init, refreshSnapshot, setNetworkStats, importFilePaths])
 
   // Auto-dismiss info toast after 4.5s
   useEffect(() => {

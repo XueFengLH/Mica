@@ -9,3 +9,4 @@ release/
 Thumbs.db
 **/.mica/cache/
 resources/jsx-vendor/
+src-tauri/target/

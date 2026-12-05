@@ -1,15 +1,16 @@
 {
   "name": "mica-vault",
   "version": "0.1.0",
-  "description": "Mica (云母) — Local-first interactive HTML knowledge vault for AI-generated artifacts",
-  "main": "./out/main/index.js",
+  "description": "Mica (云母) — Local-first interactive HTML & React Artifact knowledge vault powered by Tauri 2",
   "scripts": {
     "build:vendor": "node scripts/build-jsx-vendor.mjs",
-    "dev": "npm run build:vendor && electron-vite dev",
-    "build": "npm run build:vendor && electron-vite build",
-    "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "vitest run"
+    "dev:web": "vite",
+    "build:web": "npm run build:vendor && vite build",
+    "tauri": "tauri",
+    "dev": "npm run build:vendor && tauri dev",
+    "build": "npm run build:vendor && tauri build",
+    "typecheck": "tsc --noEmit",
+    "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {
     "@codemirror/commands": "^6.8.0",
@@ -18,28 +19,25 @@
     "@codemirror/state": "^6.5.2",
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.36.5",
-    "chokidar": "^4.0.3",
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tauri-apps/plugin-opener": "^2.2.6",
     "dockview-react": "^8.11.1",
-    "fflate": "^0.8.3",
     "lucide-react": "^0.475.0",
-    "node-sqlite3-wasm": "^0.8.40",
-    "parse5": "^7.2.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "sucrase": "^3.35.1",
+    "sucrase": "^3.35.0",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.9",
+    "@tauri-apps/cli": "^2.5.0",
     "@types/node": "^22.13.5",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^35.0.2",
-    "electron-vite": "^3.1.0",
     "tailwindcss": "^4.0.9",
     "typescript": "^5.7.3",
-    "vite": "^6.2.0",
-    "vitest": "^3.0.7"
+    "vite": "^6.2.0"
   }
 }

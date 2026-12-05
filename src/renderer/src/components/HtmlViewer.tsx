@@ -25,6 +25,7 @@ import type {
 
 interface HtmlViewerProps {
   detail: DocDetailResponse
+  serverPort: number
   networkMode: NetworkMode
   networkStats: DocNetworkStats
   showOutline: boolean
@@ -56,6 +57,7 @@ const NETWORK_MODE_LABELS: Record<NetworkMode, string> = {
 
 export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   detail,
+  serverPort,
   networkMode,
   networkStats,
   showOutline,
@@ -85,11 +87,14 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
     return `${doc.docId}-${reloadNonce}-${Math.random().toString(36).slice(2, 10)}`
   }, [doc.docId, reloadNonce])
 
-  const iframeSrc = `mica-doc://${doc.docId}/index.html?token=${encodeURIComponent(bridgeToken)}&v=${reloadNonce}`
+  const docOrigin = serverPort > 0 ? `http://${doc.docId}.localhost:${serverPort}` : ''
+  const iframeSrc = docOrigin
+    ? `${docOrigin}/index.html?token=${encodeURIComponent(bridgeToken)}&v=${reloadNonce}`
+    : ''
 
   const postToIframe = (type: string, payload: unknown) => {
     const win = iframeRef.current?.contentWindow
-    if (!win) return
+    if (!win || !docOrigin) return
     win.postMessage(
       {
         source: 'mica-host',
@@ -98,7 +103,7 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
         type,
         payload
       },
-      `mica-doc://${doc.docId}`
+      docOrigin
     )
   }
 
@@ -123,8 +128,9 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   }, [darkMode, doc.docId, bridgeToken])
 
   useEffect(() => {
+    if (!docOrigin) return
     const handleMessage = (event: MessageEvent) => {
-      if (event.origin !== `mica-doc://${doc.docId}`) return
+      if (event.origin !== docOrigin) return
       const data = event.data
       if (
         !data ||
@@ -145,7 +151,7 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
 
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)
-  }, [doc.docId, bridgeToken, onHeadingsChange])
+  }, [doc.docId, docOrigin, bridgeToken, onHeadingsChange])
 
   const handleSaveTags = (e: React.FormEvent) => {
     e.preventDefault()
@@ -459,18 +465,24 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
 
       {/* Sandboxed HTML / JSX Iframe */}
       <div className="relative min-h-0 flex-1 bg-white">
-        <iframe
-          key={`${doc.docId}-${reloadNonce}`}
-          ref={iframeRef}
-          title={doc.title}
-          src={iframeSrc}
-          sandbox="allow-scripts allow-forms allow-same-origin allow-downloads"
-          onLoad={() => {
-            postToIframe('set-zoom', { zoom })
-            postToIframe('set-dark-mode', { darkMode })
-          }}
-          className="h-full w-full border-0"
-        />
+        {iframeSrc ? (
+          <iframe
+            key={`${doc.docId}-${reloadNonce}-${serverPort}`}
+            ref={iframeRef}
+            title={doc.title}
+            src={iframeSrc}
+            sandbox="allow-scripts allow-forms allow-same-origin allow-downloads"
+            onLoad={() => {
+              postToIframe('set-zoom', { zoom })
+              postToIframe('set-dark-mode', { darkMode })
+            }}
+            className="h-full w-full border-0"
+          />
+        ) : (
+          <div className="flex h-full items-center justify-center bg-zinc-950 text-xs text-zinc-500">
+            正在连接本地沙箱服务...
+          </div>
+        )}
       </div>
     </div>
   )

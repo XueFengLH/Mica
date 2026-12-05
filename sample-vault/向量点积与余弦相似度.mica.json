@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "docId": "be1483ff-1f61-480c-b0c2-e72083eabaa2",
+  "sha256": "052476c64ef0315d4b2dfa6d0a2c2af71ce72436bf3e2f4be146209daa8075dc",
+  "title": "向量点积与余弦相似度交互实验",
+  "tags": [],
+  "autoFeatures": [
+    "React组件",
+    "可交互",
+    "SVG矢量"
+  ],
+  "darkMode": "original",
+  "state": {},
+  "annotations": [],
+  "createdAt": "2026-12-05T02:34:51.715Z",
+  "updatedAt": "2026-12-05T02:34:51.715Z"
+}
