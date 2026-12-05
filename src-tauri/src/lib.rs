@@ -16,6 +16,15 @@ use crate::vault::manager::VaultManager;
 
 fn resolve_vendor_dir(app: &tauri::App) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            candidates.push(exe_dir.join("resources").join("jsx-vendor"));
+            candidates.push(exe_dir.join("jsx-vendor"));
+        }
+        for ancestor in exe_path.ancestors().skip(1).take(5) {
+            candidates.push(ancestor.join("resources").join("jsx-vendor"));
+        }
+    }
     if let Ok(res_dir) = app.path().resource_dir() {
         candidates.push(res_dir.join("resources").join("jsx-vendor"));
         candidates.push(res_dir.join("jsx-vendor"));
@@ -43,14 +52,22 @@ fn read_last_vault_path(config_path: &Path) -> Option<PathBuf> {
 
 fn resolve_default_vault_path(app: &tauri::App) -> PathBuf {
     let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            candidates.push(exe_dir.join("sample-vault"));
+        }
+        for ancestor in exe_path.ancestors().skip(1).take(5) {
+            candidates.push(ancestor.join("sample-vault"));
+        }
+    }
+    if let Ok(res_dir) = app.path().resource_dir() {
+        candidates.push(res_dir.join("sample-vault"));
+    }
     if let Ok(cwd) = std::env::current_dir() {
         candidates.push(cwd.join("sample-vault"));
         if let Some(parent) = cwd.parent() {
             candidates.push(parent.join("sample-vault"));
         }
-    }
-    if let Ok(res_dir) = app.path().resource_dir() {
-        candidates.push(res_dir.join("sample-vault"));
     }
     for cand in candidates {
         if cand.is_dir() {

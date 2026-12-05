@@ -24,7 +24,19 @@ fn find_webview2_loader_dll(cargo_home: &Path, arch: &str) -> Option<PathBuf> {
     None
 }
 
+fn find_profile_dir(out_dir: &Path) -> Option<PathBuf> {
+    for ancestor in out_dir.ancestors() {
+        if let Some(name) = ancestor.file_name().and_then(|n| n.to_str()) {
+            if name == "debug" || name == "release" {
+                return Some(ancestor.to_path_buf());
+            }
+        }
+    }
+    out_dir.ancestors().nth(3).map(Path::to_path_buf)
+}
+
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     tauri_build::build();
 
     // On x86_64-pc-windows-gnu, webview2-com-sys dynamically links WebView2Loader.dll.
@@ -33,7 +45,7 @@ fn main() {
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_os == "windows" && target_env == "gnu" {
         let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_default());
-        if let Some(profile_dir) = out_dir.ancestors().nth(3) {
+        if let Some(profile_dir) = find_profile_dir(&out_dir) {
             let cargo_home = env::var("CARGO_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| {
