@@ -12,12 +12,15 @@
   "app": {
     "windows": [
       {
-        "title": "Mica — 云母交互式知识库",
+        "title": "Mica",
         "width": 1440,
         "height": 900,
         "minWidth": 960,
         "minHeight": 620,
-        "backgroundColor": "#09090b",
+        "backgroundColor": "#121215",
+        "decorations": false,
+        "shadow": true,
+        "theme": "Dark",
         "dragDropEnabled": true
       }
     ],

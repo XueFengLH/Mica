@@ -118,9 +118,9 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-700 bg-zinc-900 shadow-2xl"
+        className="flex w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-white/[0.1] bg-[#1c1c21] shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-3.5">
           <div className="flex items-center gap-2">
             {isJsx ? (
               <Atom className="h-4 w-4 text-indigo-400" />
@@ -260,7 +260,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-zinc-800 bg-zinc-950/60 px-5 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-white/[0.07] bg-[#121215]/60 px-5 py-3">
           <button
             type="button"
             onClick={onClose}

@@ -114,9 +114,9 @@ export const CompanionNote: React.FC<CompanionNoteProps> = ({
   const outgoingLinks = useMemo(() => extractWikilinks(content), [content])
 
   return (
-    <div className="flex h-full flex-col border-l border-zinc-800 bg-zinc-950">
+    <div className="flex h-full flex-col border-l border-white/[0.06] bg-[#16161a]">
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2">
+      <div className="flex h-9 items-center justify-between border-b border-white/[0.06] px-3.5">
         <div className="flex min-w-0 items-center gap-2">
           <StickyNote className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <span className="truncate text-xs font-medium text-zinc-200">
@@ -133,7 +133,7 @@ export const CompanionNote: React.FC<CompanionNoteProps> = ({
 
       {/* Outgoing Wikilinks + Backlinks */}
       {(outgoingLinks.length > 0 || backlinks.length > 0) && (
-        <div className="max-h-44 space-y-2.5 overflow-y-auto border-t border-zinc-800 bg-zinc-900/50 p-3 text-xs">
+        <div className="max-h-44 space-y-2.5 overflow-y-auto border-t border-white/[0.06] bg-[#121215]/70 p-3 text-xs">
           {outgoingLinks.length > 0 && (
             <div>
               <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">

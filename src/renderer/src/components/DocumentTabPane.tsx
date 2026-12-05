@@ -80,7 +80,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
 
   if (!detail) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-zinc-950 text-xs text-zinc-500">
+      <div className="flex h-full w-full items-center justify-center bg-[#16161a] text-xs text-zinc-500">
         正在加载文档...
       </div>
     )
@@ -88,7 +88,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
 
   if (detail.doc.kind === 'markdown') {
     return (
-      <div className="h-full w-full overflow-hidden bg-zinc-950">
+      <div className="h-full w-full overflow-hidden bg-[#16161a]">
         <CompanionNote
           docId={detail.doc.docId}
           title={detail.doc.title}
@@ -104,7 +104,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
   }
 
   return (
-    <div className="flex h-full w-full min-w-0 overflow-hidden bg-zinc-950">
+    <div className="flex h-full w-full min-w-0 overflow-hidden bg-[#16161a]">
       <HtmlViewer
         detail={detail}
         serverPort={serverPort}

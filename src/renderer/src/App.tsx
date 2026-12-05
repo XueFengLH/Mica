@@ -8,9 +8,10 @@ import {
   type IDockviewPanelProps,
   type SerializedDockview
 } from 'dockview-react'
-import { AlertCircle, CheckCircle2, FileCode2, PanelLeftOpen, Sparkles } from 'lucide-react'
+import { AlertCircle, CheckCircle2, FileCode2, Sparkles } from 'lucide-react'
 import type { VaultDocSummary, VaultSnapshot } from '../../shared/types'
 import { useVaultStore, type OpenDocOptions } from './store/useVaultStore'
+import { TitleBar } from './components/TitleBar'
 import { Sidebar } from './components/Sidebar'
 import { GalleryTabPane } from './components/GalleryView'
 import { DocumentTabPane } from './components/DocumentTabPane'
@@ -25,28 +26,28 @@ const WatermarkPane: React.FC = () => {
   const setShowPasteModal = useVaultStore((s) => s.setShowPasteModal)
   const openGallery = useVaultStore((s) => s.openGallery)
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-zinc-950 p-8 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
-        <Sparkles className="h-6 w-6" />
+    <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#16161a] p-8 text-center">
+      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-500/12 text-amber-400 ring-1 ring-amber-500/25">
+        <Sparkles className="h-5 w-5" />
       </div>
-      <h2 className="text-base font-semibold text-zinc-100">欢迎使用 Mica（云母）工作台</h2>
+      <h2 className="text-sm font-semibold text-zinc-100">欢迎使用 Mica（云母）</h2>
       <p className="max-w-md text-xs leading-relaxed text-zinc-400">
-        从左侧选择 HTML / React TSX 交互文档或 Markdown 笔记，支持拖拽标签页自由左右/上下分屏，或拖放本地文件直接入库。
+        从左侧选择 HTML / React TSX 交互文档或 Markdown 笔记，支持拖拽标签页自由分屏，或直接拖放本地文件入库。
       </p>
       <div className="mt-1 flex items-center gap-2">
         <button
           type="button"
           onClick={() => setShowPasteModal(true)}
-          className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+          className="rounded-lg bg-amber-400 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition hover:bg-amber-300"
         >
-          粘贴 HTML / JSX 入库
+          粘贴源码入库
         </button>
         <button
           type="button"
           onClick={() => openGallery()}
-          className="rounded-lg border border-zinc-700 bg-zinc-900 px-4 py-2 text-xs text-zinc-200 hover:bg-zinc-800"
+          className="rounded-lg border border-white/[0.08] bg-white/[0.04] px-3.5 py-1.5 text-xs text-zinc-200 transition hover:bg-white/[0.08]"
         >
-          浏览画廊视图
+          浏览画廊
         </button>
       </div>
     </div>
@@ -186,7 +187,6 @@ export const App: React.FC = () => {
     void init()
     const unsubVault = window.mica.onVaultChanged((nextSnap) => {
       refreshSnapshot(nextSnap)
-      // Remove panels whose docId no longer exists in vault
       const api = dockApiRef.current
       if (api) {
         const validIds = new Set(nextSnap.docs.map((d) => d.docId))
@@ -226,9 +226,7 @@ export const App: React.FC = () => {
           unlistenDragDrop = unlisten
         }
       })
-      .catch(() => {
-        // Ignore if running outside Tauri webview during web-only checks
-      })
+      .catch(() => {})
 
     return () => {
       cancelled = true
@@ -238,14 +236,12 @@ export const App: React.FC = () => {
     }
   }, [init, refreshSnapshot, setNetworkStats, importFilePaths])
 
-  // Auto-dismiss info toast after 4.5s
   useEffect(() => {
     if (!infoMessage) return
     const t = setTimeout(() => setInfoMessage(null), 4500)
     return () => clearTimeout(t)
   }, [infoMessage, setInfoMessage])
 
-  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey
@@ -273,7 +269,6 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [setShowSearchModal, setShowPasteModal, openGallery, setSidebarVisible, closeActivePanel])
 
-  // Prevent sandboxed iframes from stealing pointer events during Dockview drag / sash resize
   useEffect(() => {
     const enableResizing = () => document.body.classList.add('mica-resizing')
     const disableResizing = () => document.body.classList.remove('mica-resizing')
@@ -306,8 +301,8 @@ export const App: React.FC = () => {
     const api = event.api
     dockApiRef.current = api
 
-    api.onDidActivePanelChange((event) => {
-      const panel = event.panel
+    api.onDidActivePanelChange((ev) => {
+      const panel = ev.panel
       if (panel && panel.id.startsWith('doc:')) {
         setActiveDocId(panel.id.slice(4))
       } else if (!panel) {
@@ -322,7 +317,6 @@ export const App: React.FC = () => {
       }, 500)
     })
 
-    // Restore saved layout if panels are still valid
     const currentSnap = useVaultStore.getState().snapshot
     const validDocIds = new Set((currentSnap?.docs ?? []).map((d) => d.docId))
     let restored = false
@@ -337,7 +331,6 @@ export const App: React.FC = () => {
         })
         if (hasAnyValid) {
           api.fromJSON(saved)
-          // Close stale doc panels whose files were deleted outside Mica
           for (const panel of [...api.panels]) {
             if (panel.id.startsWith('doc:') && !validDocIds.has(panel.id.slice(4))) {
               panel.api.close()
@@ -372,7 +365,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className="relative flex h-screen w-screen overflow-hidden bg-zinc-950 text-zinc-100"
+      className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#121215] text-zinc-100"
       onDragOver={(e) => {
         e.preventDefault()
         setIsDraggingFiles(true)
@@ -382,66 +375,64 @@ export const App: React.FC = () => {
       }}
       onDrop={handleDrop}
     >
-      {sidebarVisible ? (
-        <Sidebar
-          vaultName={snapshot?.name ?? 'Mica Vault'}
-          tree={snapshot?.tree ?? []}
-          docs={snapshot?.docs ?? []}
-          activeDocId={activeDocId}
-          selectedTags={selectedTags}
-          onSelectDoc={(docId, opts) => openDoc(docId, opts)}
-          onOpenGallery={() => openGallery()}
-          onToggleTag={toggleTagFilter}
-          onClearTags={clearTagFilters}
-          onOpenVaultDialog={() => void selectVaultDialog()}
-          onImportFilesDialog={() => void importFilesDialog()}
-          onOpenPasteModal={() => setShowPasteModal(true)}
-          onOpenSearchModal={() => setShowSearchModal(true)}
-        />
-      ) : (
-        <div className="flex flex-col items-center border-r border-zinc-800 bg-zinc-950 p-1.5">
-          <button
-            type="button"
-            onClick={() => setSidebarVisible(true)}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300"
-            title="展开侧边栏 (Ctrl+B)"
-          >
-            <PanelLeftOpen className="h-4 w-4" />
-          </button>
-        </div>
-      )}
+      {/* Seamless Custom Frameless TitleBar */}
+      <TitleBar
+        vaultName={snapshot?.name ?? 'Mica Vault'}
+        sidebarVisible={sidebarVisible}
+        onToggleSidebar={() => setSidebarVisible(!sidebarVisible)}
+        onOpenVaultDialog={() => void selectVaultDialog()}
+        onOpenGallery={() => openGallery()}
+        onOpenSearchModal={() => setShowSearchModal(true)}
+        onOpenPasteModal={() => setShowPasteModal(true)}
+        onImportFilesDialog={() => void importFilesDialog()}
+      />
 
-      <main className="relative flex min-w-0 flex-1 overflow-hidden">
-        {isLoading ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-zinc-400">
-            正在索引本地知识库...
-          </div>
-        ) : (
-          <div className="h-full w-full overflow-hidden">
-            <DockviewReact
-              theme={themeDark}
-              components={components}
-              watermarkComponent={WatermarkPane}
-              onReady={(e) => void handleDockviewReady(e)}
-            />
-          </div>
+      {/* Main Workspace Area */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {sidebarVisible && (
+          <Sidebar
+            tree={snapshot?.tree ?? []}
+            docs={snapshot?.docs ?? []}
+            activeDocId={activeDocId}
+            selectedTags={selectedTags}
+            onSelectDoc={(docId, opts) => openDoc(docId, opts)}
+            onToggleTag={toggleTagFilter}
+            onClearTags={clearTagFilters}
+          />
         )}
-      </main>
+
+        <main className="relative flex min-w-0 flex-1 overflow-hidden bg-[#16161a]">
+          {isLoading ? (
+            <div className="flex flex-1 items-center justify-center text-xs text-zinc-500">
+              正在索引本地知识库...
+            </div>
+          ) : (
+            <div className="h-full w-full overflow-hidden">
+              <DockviewReact
+                theme={themeDark}
+                components={components}
+                watermarkComponent={WatermarkPane}
+                onReady={(e) => void handleDockviewReady(e)}
+              />
+            </div>
+          )}
+        </main>
+      </div>
 
       {/* Drag & drop overlay */}
       {isDraggingFiles && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-zinc-950/80 backdrop-blur-xs">
-          <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-amber-400 bg-zinc-900/90 px-10 py-8">
-            <FileCode2 className="h-8 w-8 text-amber-400" />
-            <div className="text-sm font-semibold text-zinc-100">松开以导入到 Mica Vault</div>
-            <div className="text-xs text-zinc-400">支持 .html / .htm / .jsx / .tsx / .md 文件</div>
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-black/65 backdrop-blur-xs">
+          <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed border-amber-400/70 bg-[#1c1c21] px-10 py-8 shadow-2xl">
+            <FileCode2 className="h-7 w-7 text-amber-400" />
+            <div className="text-sm font-medium text-zinc-100">松开以导入到 Mica</div>
+            <div className="text-xs text-zinc-400">支持 .html / .htm / .jsx / .tsx / .md</div>
           </div>
         </div>
       )}
 
       {/* Info toast */}
       {infoMessage && (
-        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-zinc-900 px-3.5 py-2 text-xs text-emerald-300 shadow-xl">
+        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-[#1c1c21] px-3.5 py-2 text-xs text-emerald-300 shadow-2xl">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{infoMessage}</span>
           <button
@@ -456,7 +447,7 @@ export const App: React.FC = () => {
 
       {/* Error toast */}
       {errorMessage && (
-        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-lg border border-rose-500/40 bg-zinc-900 px-3.5 py-2 text-xs text-rose-300 shadow-xl">
+        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-2 rounded-lg border border-rose-500/30 bg-[#1c1c21] px-3.5 py-2 text-xs text-rose-300 shadow-2xl">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
           <button

@@ -75,11 +75,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl overflow-hidden rounded-xl border border-zinc-700/80 bg-zinc-900 shadow-2xl"
+        className="w-full max-w-2xl overflow-hidden rounded-xl border border-white/[0.1] bg-[#1c1c21] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex items-center gap-3 border-b border-zinc-800 px-4 py-3">
+        <div className="flex items-center gap-3 border-b border-white/[0.07] px-4 py-3">
           <Search className="h-4 w-4 text-amber-400" />
           <input
             ref={inputRef}

@@ -54,8 +54,8 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   }, [docs, selectedTags, filterKind, filterFeature, keyword])
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-zinc-950">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-6 py-3">
+    <div className="flex h-full flex-col overflow-hidden bg-[#16161a]">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-6 py-3">
         <div>
           <h1 className="text-sm font-semibold text-zinc-100">知识库画廊</h1>
           <p className="text-xs text-zinc-500">
@@ -112,7 +112,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
 
       {/* Feature filter chips */}
       {allFeatures.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 border-b border-zinc-800/70 bg-zinc-950 px-6 py-2">
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.05] bg-[#16161a] px-6 py-2">
           <span className="flex items-center gap-1 text-[11px] text-zinc-500">
             <Filter className="h-3 w-3" />
             特征：
@@ -164,10 +164,10 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') onSelectDoc(doc.docId)
                 }}
-                className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900/60 text-left transition hover:border-amber-500/50 hover:bg-zinc-900"
+                className="group relative flex cursor-pointer flex-col overflow-hidden rounded-xl border border-white/[0.07] bg-[#1c1c21]/70 text-left transition hover:border-amber-400/45 hover:bg-[#1c1c21]"
               >
                 {/* Thumbnail or stylized fallback */}
-                <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-zinc-800/80 bg-zinc-950">
+                <div className="relative aspect-[16/10] w-full overflow-hidden border-b border-white/[0.06] bg-[#121215]">
                   {doc.thumbnailUrl ? (
                     <img
                       src={doc.thumbnailUrl}

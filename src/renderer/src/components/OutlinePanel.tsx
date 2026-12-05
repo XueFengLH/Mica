@@ -9,11 +9,11 @@ interface OutlinePanelProps {
 
 export const OutlinePanel: React.FC<OutlinePanelProps> = ({ headings, onSelectHeading }) => {
   return (
-    <div className="flex h-full flex-col border-l border-zinc-800 bg-zinc-950/90">
-      <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2 text-xs font-medium text-zinc-400">
+    <div className="flex h-full flex-col border-l border-white/[0.06] bg-[#121215]">
+      <div className="flex h-9 items-center gap-2 border-b border-white/[0.06] px-3 text-xs font-medium text-zinc-400">
         <ListTree className="h-3.5 w-3.5 text-amber-400" />
         <span>页面大纲</span>
-        <span className="ml-auto rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
+        <span className="ml-auto rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-zinc-400">
           {headings.length}
         </span>
       </div>
