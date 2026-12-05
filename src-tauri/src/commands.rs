@@ -4,8 +4,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::models::{
-    BacklinkItem, DocDetailResponse, DocMetaUpdate, DocNetworkStats, ExportResult,
-    ImportHtmlPayload, ImportHtmlResponse, NetworkMode, SearchResultItem, VaultSnapshot,
+    BacklinkItem, CreateNoteResponse, DocDetailResponse, DocMetaUpdate, DocNetworkStats,
+    ExportResult, ImportHtmlPayload, ImportHtmlResponse, NetworkMode, SearchResultItem,
+    VaultSnapshot,
 };
 use crate::vault::manager::VaultManager;
 
@@ -266,4 +267,78 @@ pub fn save_workspace_layout(
 ) -> Result<(), String> {
     let mgr = state.manager.lock().map_err(|e| e.to_string())?;
     mgr.save_workspace_layout(&layout)
+}
+
+#[tauri::command]
+pub fn create_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    parent_rel_path: Option<String>,
+    name: String,
+) -> Result<VaultSnapshot, String> {
+    let snap = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.create_folder(parent_rel_path.as_deref(), &name)?
+    };
+    emit_vault_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn create_markdown_note(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    parent_rel_path: Option<String>,
+    name: String,
+) -> Result<CreateNoteResponse, String> {
+    let res = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.create_markdown_note(parent_rel_path.as_deref(), &name)?
+    };
+    emit_vault_changed(&app, &res.snapshot);
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn rename_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rel_path: String,
+    new_name: String,
+) -> Result<VaultSnapshot, String> {
+    let snap = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.rename_item(&rel_path, &new_name)?
+    };
+    emit_vault_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn move_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    source_rel_path: String,
+    target_dir_rel_path: Option<String>,
+) -> Result<VaultSnapshot, String> {
+    let snap = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.move_item(&source_rel_path, target_dir_rel_path.as_deref())?
+    };
+    emit_vault_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn delete_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rel_path: String,
+) -> Result<VaultSnapshot, String> {
+    let snap = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.delete_item(&rel_path)?
+    };
+    emit_vault_changed(&app, &snap);
+    Ok(snap)
 }

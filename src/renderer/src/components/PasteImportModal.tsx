@@ -1,9 +1,11 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { Atom, Code2, Sparkles, X } from 'lucide-react'
 import type { ImportHtmlPayload } from '../../../shared/types'
 
 interface PasteImportModalProps {
   open: boolean
+  folders: string[]
+  defaultTargetDir?: string
   onClose: () => void
   onImport: (payload: ImportHtmlPayload) => Promise<void>
 }
@@ -53,17 +55,26 @@ function previewFeatures(code: string, isJsx: boolean): string[] {
 
 export const PasteImportModal: React.FC<PasteImportModalProps> = ({
   open,
+  folders,
+  defaultTargetDir,
   onClose,
   onImport
 }) => {
   const [html, setHtml] = useState('')
   const [formatChoice, setFormatChoice] = useState<FormatChoice>('auto')
   const [filename, setFilename] = useState('')
+  const [targetDir, setTargetDir] = useState(defaultTargetDir ?? '')
   const [sourceModel, setSourceModel] = useState('Claude')
   const [tagsInput, setTagsInput] = useState('')
   const [prompt, setPrompt] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open) {
+      setTargetDir(defaultTargetDir ?? '')
+    }
+  }, [open, defaultTargetDir])
 
   const resolvedFormat = useMemo<'html' | 'jsx' | 'tsx'>(() => {
     if (formatChoice !== 'auto') return formatChoice
@@ -93,6 +104,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
       await onImport({
         html,
         filename: filename.trim() || detectedTitle || undefined,
+        targetDir: targetDir || undefined,
         sourceModel: sourceModel.trim() || undefined,
         prompt: prompt.trim() || undefined,
         tags,
@@ -100,6 +112,7 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
       })
       setHtml('')
       setFilename('')
+      setTargetDir('')
       setTagsInput('')
       setPrompt('')
       setFormatChoice('auto')
@@ -227,17 +240,36 @@ export const PasteImportModal: React.FC<PasteImportModalProps> = ({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-medium text-zinc-300">
-              标签（逗号或空格分隔）
-            </label>
-            <input
-              type="text"
-              value={tagsInput}
-              onChange={(e) => setTagsInput(e.target.value)}
-              placeholder="机器学习, 可视化, 教程"
-              className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-amber-500 focus:outline-none"
-            />
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">
+                保存目录
+              </label>
+              <select
+                value={targetDir}
+                onChange={(e) => setTargetDir(e.target.value)}
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+              >
+                <option value="">根目录 (/)</option>
+                {folders.map((dir) => (
+                  <option key={dir} value={dir}>
+                    /{dir}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-zinc-300">
+                标签（逗号或空格分隔，支持 / 分层）
+              </label>
+              <input
+                type="text"
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                placeholder="AI/Transformer, 算法/排序"
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-600 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
           </div>
 
           <div>

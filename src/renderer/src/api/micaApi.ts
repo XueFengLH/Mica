@@ -24,6 +24,14 @@ export interface MicaApi {
   importHtmlSource: (
     payload: ImportHtmlPayload
   ) => Promise<{ docId: string; snapshot: VaultSnapshot }>
+  createFolder: (parentRelPath: string | undefined, name: string) => Promise<VaultSnapshot>
+  createMarkdownNote: (
+    parentRelPath: string | undefined,
+    name: string
+  ) => Promise<{ docId: string; snapshot: VaultSnapshot }>
+  renameItem: (relPath: string, newName: string) => Promise<VaultSnapshot>
+  moveItem: (sourceRelPath: string, targetDirRelPath?: string) => Promise<VaultSnapshot>
+  deleteItem: (relPath: string) => Promise<VaultSnapshot>
   getDocDetail: (docId: string) => Promise<DocDetailResponse | null>
   updateDocMeta: (docId: string, patch: DocMetaUpdate) => Promise<DocDetailResponse | null>
   saveDocState: (docId: string, state: Record<string, string>) => Promise<void>
@@ -114,6 +122,21 @@ export function initMicaApi(): void {
       invoke<VaultSnapshot>('import_file_paths', { filePaths, targetDir }),
     importHtmlSource: (payload) =>
       invoke<{ docId: string; snapshot: VaultSnapshot }>('import_html_source', { payload }),
+    createFolder: (parentRelPath, name) =>
+      invoke<VaultSnapshot>('create_folder', { parentRelPath: parentRelPath || null, name }),
+    createMarkdownNote: (parentRelPath, name) =>
+      invoke<{ docId: string; snapshot: VaultSnapshot }>('create_markdown_note', {
+        parentRelPath: parentRelPath || null,
+        name
+      }),
+    renameItem: (relPath, newName) =>
+      invoke<VaultSnapshot>('rename_item', { relPath, newName }),
+    moveItem: (sourceRelPath, targetDirRelPath) =>
+      invoke<VaultSnapshot>('move_item', {
+        sourceRelPath,
+        targetDirRelPath: targetDirRelPath || null
+      }),
+    deleteItem: (relPath) => invoke<VaultSnapshot>('delete_item', { relPath }),
     getDocDetail: (docId) => invoke<DocDetailResponse | null>('get_doc_detail', { docId }),
     updateDocMeta: (docId, patch) =>
       invoke<DocDetailResponse | null>('update_doc_meta', { docId, patch }),

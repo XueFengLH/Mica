@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import type { DocKind, VaultDocSummary } from '../../../shared/types'
 import { useVaultStore, type OpenDocOptions } from '../store/useVaultStore'
+import { matchesAllSelectedTags } from '../utils/hierarchy'
 
 interface GalleryViewProps {
   docs: VaultDocSummary[]
@@ -40,7 +41,7 @@ export const GalleryView: React.FC<GalleryViewProps> = ({
   const visibleDocs = useMemo(() => {
     const kw = keyword.trim().toLowerCase()
     return docs.filter((d) => {
-      if (selectedTags.length > 0 && !selectedTags.every((t) => d.tags.includes(t))) {
+      if (selectedTags.length > 0 && !matchesAllSelectedTags(d.tags, selectedTags)) {
         return false
       }
       if (filterKind !== 'all' && d.kind !== filterKind) return false

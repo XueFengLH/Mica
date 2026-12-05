@@ -27,6 +27,7 @@ interface VaultStoreState {
   sidebarVisible: boolean
   showSearchModal: boolean
   showPasteModal: boolean
+  pasteTargetDir?: string
   networkStats: DocNetworkStats
   isLoading: boolean
   errorMessage: string | null
@@ -42,9 +43,14 @@ interface VaultStoreState {
   openGallery: (options?: OpenDocOptions) => void
   closeActivePanel: () => void
   selectVaultDialog: () => Promise<void>
-  importFilesDialog: () => Promise<void>
-  importFilePaths: (paths: string[]) => Promise<void>
+  importFilesDialog: (targetDir?: string) => Promise<void>
+  importFilePaths: (paths: string[], targetDir?: string) => Promise<void>
   importHtmlSource: (payload: ImportHtmlPayload) => Promise<void>
+  createFolder: (parentRelPath: string | undefined, name: string) => Promise<boolean>
+  createMarkdownNote: (parentRelPath: string | undefined, name: string) => Promise<boolean>
+  renameItem: (relPath: string, newName: string) => Promise<boolean>
+  moveItem: (sourceRelPath: string, targetDirRelPath?: string) => Promise<boolean>
+  deleteItem: (relPath: string) => Promise<boolean>
   updateDocMeta: (docId: string, patch: DocMetaUpdate) => Promise<void>
   saveNote: (docId: string, content: string) => Promise<void>
   setNetworkMode: (mode: NetworkMode) => Promise<void>
@@ -54,6 +60,7 @@ interface VaultStoreState {
   setSidebarVisible: (visible: boolean) => void
   setShowSearchModal: (show: boolean) => void
   setShowPasteModal: (show: boolean) => void
+  openPasteModal: (targetDir?: string) => void
   setInfoMessage: (msg: string | null) => void
   setErrorMessage: (msg: string | null) => void
   clearError: () => void
@@ -71,6 +78,7 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   sidebarVisible: true,
   showSearchModal: false,
   showPasteModal: false,
+  pasteTargetDir: undefined,
   networkStats: {
     cachedHits: 0,
     fetchedAndCached: 0,
@@ -153,21 +161,80 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
     get().workspaceBridge?.resetWorkspaceForVault(snapshot)
   },
 
-  importFilesDialog: async () => {
-    const snapshot = await window.mica.importFilesDialog()
+  importFilesDialog: async (targetDir) => {
+    const snapshot = await window.mica.importFilesDialog(targetDir)
     set({ snapshot })
   },
 
-  importFilePaths: async (paths) => {
+  importFilePaths: async (paths, targetDir) => {
     if (paths.length === 0) return
-    const snapshot = await window.mica.importFilePaths(paths)
+    const snapshot = await window.mica.importFilePaths(paths, targetDir)
     set({ snapshot })
   },
 
   importHtmlSource: async (payload) => {
     const { docId, snapshot } = await window.mica.importHtmlSource(payload)
-    set({ snapshot, showPasteModal: false })
+    set({ snapshot, showPasteModal: false, pasteTargetDir: undefined })
     get().openDoc(docId)
+  },
+
+  createFolder: async (parentRelPath, name) => {
+    try {
+      const snapshot = await window.mica.createFolder(parentRelPath, name)
+      set({ snapshot })
+      return true
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) })
+      return false
+    }
+  },
+
+  createMarkdownNote: async (parentRelPath, name) => {
+    try {
+      const { docId, snapshot } = await window.mica.createMarkdownNote(parentRelPath, name)
+      set({ snapshot })
+      get().openDoc(docId)
+      return true
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) })
+      return false
+    }
+  },
+
+  renameItem: async (relPath, newName) => {
+    try {
+      const snapshot = await window.mica.renameItem(relPath, newName)
+      set({ snapshot })
+      return true
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) })
+      return false
+    }
+  },
+
+  moveItem: async (sourceRelPath, targetDirRelPath) => {
+    try {
+      const snapshot = await window.mica.moveItem(sourceRelPath, targetDirRelPath)
+      set({
+        snapshot,
+        infoMessage: targetDirRelPath ? `已移动至 ${targetDirRelPath}` : '已移动至根目录'
+      })
+      return true
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) })
+      return false
+    }
+  },
+
+  deleteItem: async (relPath) => {
+    try {
+      const snapshot = await window.mica.deleteItem(relPath)
+      set({ snapshot, infoMessage: `已删除 ${relPath}` })
+      return true
+    } catch (err) {
+      set({ errorMessage: err instanceof Error ? err.message : String(err) })
+      return false
+    }
   },
 
   updateDocMeta: async (docId, patch) => {
@@ -200,7 +267,13 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   clearTagFilters: () => set({ selectedTags: [] }),
   setSidebarVisible: (sidebarVisible) => set({ sidebarVisible }),
   setShowSearchModal: (showSearchModal) => set({ showSearchModal }),
-  setShowPasteModal: (showPasteModal) => set({ showPasteModal }),
+  setShowPasteModal: (showPasteModal) =>
+    set((s) => ({
+      showPasteModal,
+      pasteTargetDir: showPasteModal ? s.pasteTargetDir : undefined
+    })),
+  openPasteModal: (targetDir) =>
+    set({ showPasteModal: true, pasteTargetDir: targetDir || undefined }),
   setInfoMessage: (infoMessage) => set({ infoMessage }),
   setErrorMessage: (errorMessage) => set({ errorMessage }),
   clearError: () => set({ errorMessage: null })

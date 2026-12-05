@@ -168,6 +168,11 @@ pub fn run() {
             commands::export_offline_zip_cmd,
             commands::load_workspace_layout,
             commands::save_workspace_layout,
+            commands::create_folder,
+            commands::create_markdown_note,
+            commands::rename_item,
+            commands::move_item,
+            commands::delete_item,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -10,18 +10,19 @@ use std::time::Duration;
 
 use crate::indexer::search_index::{IndexDocumentInput, SearchIndex};
 use crate::models::{
-    BacklinkItem, DocDetailResponse, DocKind, DocMetaUpdate, DocNetworkStats, ExportResult,
-    ImportHtmlPayload, ImportHtmlResponse, MicaSidecar, NetworkMode, SearchResultItem,
-    VaultDocSummary, VaultFileNode, VaultSnapshot,
+    BacklinkItem, CreateNoteResponse, DocDetailResponse, DocKind, DocMetaUpdate, DocNetworkStats,
+    ExportResult, ImportHtmlPayload, ImportHtmlResponse, MicaSidecar, NetworkMode,
+    SearchResultItem, VaultDocSummary, VaultFileNode, VaultSnapshot,
 };
 use crate::runtime::asset_proxy::{AssetCacheProxy, ReqwestAssetFetcher};
 use crate::runtime::jsx_runtime::extract_jsx_title_and_features;
 use crate::vault::exporter::{export_offline_zip, export_standalone_html};
 use crate::vault::importer::{
     extract_title_and_features, import_files_from_paths, import_html_source,
+    resolve_unique_file_path, sanitize_filename,
 };
 use crate::vault::sidecar::{
-    atomic_write, compute_sha256, get_companion_note_path, is_artifact_file,
+    atomic_write, compute_sha256, get_companion_note_path, get_sidecar_path, is_artifact_file,
     is_companion_note_file, is_jsx_file, is_sidecar_file, load_or_create_sidecar,
     read_companion_note, read_sidecar_if_exists, reconcile_renamed_artifact, save_sidecar,
     write_companion_note, InitialSidecarMeta,
@@ -69,6 +70,20 @@ fn should_ignore_path(vault_root: &Path, target: &Path) -> bool {
         }
     }
     false
+}
+
+fn normalize_tag(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_start_matches('#');
+    let parts: Vec<&str> = trimmed
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
 }
 
 fn format_mtime(path: &Path) -> String {
@@ -519,13 +534,14 @@ impl VaultManager {
         let title = extract_markdown_title(&content, &name);
         let updated_at = format_mtime(&abs_canon);
 
-        let tag_re = Regex::new(r"(?:^|\s)#([A-Za-z0-9_\u4e00-\u9fff-]+)").unwrap();
+        let tag_re = Regex::new(r"(?:^|\s)#([A-Za-z0-9_\u4e00-\u9fff/-]+)").unwrap();
         let mut seen = HashSet::new();
         let mut tags = Vec::new();
         for cap in tag_re.captures_iter(&content) {
-            let t = cap[1].to_string();
-            if seen.insert(t.clone()) {
-                tags.push(t);
+            if let Some(t) = normalize_tag(&cap[1]) {
+                if seen.insert(t.clone()) {
+                    tags.push(t);
+                }
             }
         }
 
@@ -579,13 +595,47 @@ impl VaultManager {
 
     fn handle_unlink(&mut self, abs_path: &Path) {
         let canon = fs::canonicalize(abs_path).unwrap_or_else(|_| abs_path.to_path_buf());
-        if let Some(doc_id) = self.id_by_abs_path.remove(&canon) {
-            if let Ok(mut map) = self.docs_by_id.write() {
-                map.remove(&doc_id);
-            }
-            self.rendered_text_cache.remove(&doc_id);
-            if let Some(idx) = self.index.as_mut() {
-                let _ = idx.remove_document(&doc_id);
+        let matched_key = if self.id_by_abs_path.contains_key(&canon) {
+            Some(canon)
+        } else if let Some(root) = self.vault_root.as_ref() {
+            let root_str = root.to_string_lossy();
+            let root_plain = root_str.strip_prefix(r"\\?\").unwrap_or(&root_str);
+            let target_rel = abs_path
+                .strip_prefix(root)
+                .ok()
+                .map(|p| p.to_string_lossy().replace('\\', "/").to_lowercase())
+                .or_else(|| {
+                    let s = abs_path.to_string_lossy();
+                    let s_plain = s.strip_prefix(r"\\?\").unwrap_or(&s);
+                    s_plain
+                        .strip_prefix(root_plain)
+                        .map(|r| r.trim_start_matches(['\\', '/']).replace('\\', "/").to_lowercase())
+                });
+            target_rel.and_then(|rel_norm| {
+                self.id_by_abs_path
+                    .keys()
+                    .find(|k| {
+                        k.strip_prefix(root)
+                            .ok()
+                            .map(|p| p.to_string_lossy().replace('\\', "/").to_lowercase())
+                            .as_deref()
+                            == Some(rel_norm.as_str())
+                    })
+                    .cloned()
+            })
+        } else {
+            None
+        };
+
+        if let Some(key) = matched_key {
+            if let Some(doc_id) = self.id_by_abs_path.remove(&key) {
+                if let Ok(mut map) = self.docs_by_id.write() {
+                    map.remove(&doc_id);
+                }
+                self.rendered_text_cache.remove(&doc_id);
+                if let Some(idx) = self.index.as_mut() {
+                    let _ = idx.remove_document(&doc_id);
+                }
             }
         } else if is_companion_note_file(abs_path) {
             if let Some(name) = abs_path
@@ -673,22 +723,20 @@ impl VaultManager {
 
             if full.is_dir() {
                 let children = self.build_tree(vault_root, &full, docs_map);
-                if !children.is_empty() {
-                    dirs.push(VaultFileNode {
-                        id: format!("dir:{}", rel),
-                        name,
-                        rel_path: rel,
-                        node_type: "dir".to_string(),
-                        doc_id: None,
-                        title: None,
-                        tags: None,
-                        auto_features: None,
-                        has_note: None,
-                        thumbnail_url: None,
-                        updated_at: None,
-                        children: Some(children),
-                    });
-                }
+                dirs.push(VaultFileNode {
+                    id: format!("dir:{}", rel),
+                    name,
+                    rel_path: rel,
+                    node_type: "dir".to_string(),
+                    doc_id: None,
+                    title: None,
+                    tags: None,
+                    auto_features: None,
+                    has_note: None,
+                    thumbnail_url: None,
+                    updated_at: None,
+                    children: Some(children),
+                });
             } else if full.is_file() {
                 if let Some(doc_id) = self.id_by_abs_path.get(&full_canon) {
                     if let Some(rec) = docs_map.get(doc_id) {
@@ -770,7 +818,16 @@ impl VaultManager {
             current.title = Some(t);
         }
         if let Some(tags) = patch.tags {
-            current.tags = tags;
+            let mut seen = HashSet::new();
+            let mut cleaned = Vec::new();
+            for raw in tags {
+                if let Some(t) = normalize_tag(&raw) {
+                    if seen.insert(t.clone()) {
+                        cleaned.push(t);
+                    }
+                }
+            }
+            current.tags = cleaned;
         }
         if let Some(p) = patch.prompt {
             current.prompt = Some(p);
@@ -1005,5 +1062,417 @@ impl VaultManager {
             &detail.note_content,
             output_path,
         )
+    }
+
+    fn resolve_inside_vault(&self, rel_path: Option<&str>) -> Result<PathBuf, String> {
+        let root = self
+            .vault_root
+            .as_ref()
+            .ok_or_else(|| "No Vault is currently open".to_string())?;
+        let Some(raw) = rel_path.map(str::trim).filter(|s| !s.is_empty()) else {
+            return Ok(root.clone());
+        };
+        let normalized = raw.replace('\\', "/");
+        if normalized.starts_with('/') || normalized.contains(':') {
+            return Err("路径不能包含盘符或绝对根路径".to_string());
+        }
+        let mut candidate = root.clone();
+        for seg in normalized.split('/').filter(|s| !s.is_empty()) {
+            if seg == "." || seg == ".." || seg == ".mica" || seg == ".git" || seg == "node_modules" {
+                return Err("包含非法或受保护的路径片段".to_string());
+            }
+            candidate.push(seg);
+        }
+        if candidate.exists() {
+            let canon = fs::canonicalize(&candidate).map_err(|e| e.to_string())?;
+            if canon != *root && !canon.starts_with(root) {
+                return Err("目标路径超出 Vault 根目录范围".to_string());
+            }
+            return Ok(canon);
+        }
+        Ok(candidate)
+    }
+
+    fn validate_item_name(raw: &str) -> Result<String, String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty()
+            || trimmed == "."
+            || trimmed == ".."
+            || trimmed == ".mica"
+            || trimmed == ".git"
+            || trimmed == "node_modules"
+        {
+            return Err("名称无效或为系统保留名称".to_string());
+        }
+        let cleaned = sanitize_filename(trimmed, "");
+        if cleaned.is_empty() || cleaned == ".mica" || cleaned == ".git" || cleaned == "node_modules" {
+            return Err("名称包含非法字符或无效".to_string());
+        }
+        Ok(cleaned)
+    }
+
+    fn move_artifact_with_companions(&self, src_abs: &Path, dst_abs: &Path) -> Result<(), String> {
+        let old_sidecar = get_sidecar_path(src_abs);
+        let old_note = get_companion_note_path(src_abs);
+        let new_sidecar = get_sidecar_path(dst_abs);
+        let new_note = get_companion_note_path(dst_abs);
+
+        fs::rename(src_abs, dst_abs).map_err(|e| e.to_string())?;
+        if old_sidecar.is_file() && old_sidecar != new_sidecar {
+            let _ = fs::rename(&old_sidecar, &new_sidecar);
+        }
+        if old_note.is_file() && old_note != new_note {
+            let _ = fs::rename(&old_note, &new_note);
+        }
+        Ok(())
+    }
+
+    pub fn create_folder(
+        &mut self,
+        parent_rel_path: Option<&str>,
+        name: &str,
+    ) -> Result<VaultSnapshot, String> {
+        let parent_dir = self.resolve_inside_vault(parent_rel_path)?;
+        if !parent_dir.is_dir() {
+            return Err("父目录不存在".to_string());
+        }
+        let safe_name = Self::validate_item_name(name)?;
+        let target_dir = parent_dir.join(&safe_name);
+        if target_dir.exists() {
+            return Err("同名文件夹或文件已存在".to_string());
+        }
+        fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+        self.get_snapshot()
+    }
+
+    pub fn create_markdown_note(
+        &mut self,
+        parent_rel_path: Option<&str>,
+        name: &str,
+    ) -> Result<CreateNoteResponse, String> {
+        let parent_dir = self.resolve_inside_vault(parent_rel_path)?;
+        if !parent_dir.is_dir() {
+            return Err("目标文件夹不存在".to_string());
+        }
+        let trimmed = name.trim();
+        let without_ext = Regex::new(r"(?i)\.md$")
+            .unwrap()
+            .replace(trimmed, "")
+            .to_string();
+        let safe_base = if without_ext.trim().is_empty() {
+            "未命名笔记".to_string()
+        } else {
+            Self::validate_item_name(&without_ext)?
+        };
+        let abs_path = resolve_unique_file_path(&parent_dir, &safe_base, ".md");
+        let display_title = abs_path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| safe_base.clone());
+        let initial_content = format!("# {}\n\n", display_title);
+        atomic_write(&abs_path, initial_content.as_bytes())?;
+        self.index_markdown_file(&abs_path)?;
+
+        let canon = fs::canonicalize(&abs_path).unwrap_or_else(|_| abs_path.clone());
+        let doc_id = self
+            .id_by_abs_path
+            .get(&canon)
+            .cloned()
+            .ok_or_else(|| "无法读取新建笔记的文档 ID".to_string())?;
+        let snapshot = self.get_snapshot()?;
+        Ok(CreateNoteResponse { doc_id, snapshot })
+    }
+
+    pub fn rename_item(&mut self, rel_path: &str, new_name: &str) -> Result<VaultSnapshot, String> {
+        let root = self
+            .vault_root
+            .clone()
+            .ok_or_else(|| "No Vault is currently open".to_string())?;
+        let src_abs = self.resolve_inside_vault(Some(rel_path))?;
+        if src_abs == root || !src_abs.exists() {
+            return Err("要重命名的文件或文件夹不存在".to_string());
+        }
+        let parent = src_abs
+            .parent()
+            .ok_or_else(|| "无法解析父目录".to_string())?
+            .to_path_buf();
+        let old_name = src_abs
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        if src_abs.is_dir() {
+            let safe_name = Self::validate_item_name(new_name)?;
+            if safe_name == old_name {
+                return self.get_snapshot();
+            }
+            let dst_abs = parent.join(&safe_name);
+            let same_ci = old_name.to_lowercase() == safe_name.to_lowercase();
+            if !same_ci && dst_abs.exists() {
+                return Err("目标目录中已存在同名项目".to_string());
+            }
+            fs::rename(&src_abs, &dst_abs).map_err(|e| e.to_string())?;
+            self.scan_and_index_all()?;
+            return self.get_snapshot();
+        }
+
+        let ext = src_abs
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()))
+            .unwrap_or_default();
+        let old_stem = src_abs
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let raw_trimmed = new_name.trim();
+        let stem_candidate = if !ext.is_empty() && raw_trimmed.to_lowercase().ends_with(&ext.to_lowercase()) {
+            &raw_trimmed[..raw_trimmed.len() - ext.len()]
+        } else {
+            raw_trimmed
+        };
+        let safe_stem = Self::validate_item_name(stem_candidate)?;
+        let new_file_name = format!("{}{}", safe_stem, ext);
+        if new_file_name == old_name {
+            return self.get_snapshot();
+        }
+        let dst_abs = parent.join(&new_file_name);
+        let same_ci = old_name.to_lowercase() == new_file_name.to_lowercase();
+        if !same_ci && dst_abs.exists() {
+            return Err("同名文件已存在".to_string());
+        }
+
+        let old_canon = fs::canonicalize(&src_abs).unwrap_or_else(|_| src_abs.clone());
+        if is_artifact_file(&src_abs) {
+            self.handle_unlink(&old_canon);
+            self.move_artifact_with_companions(&src_abs, &dst_abs)?;
+            if let Some(mut sc) = read_sidecar_if_exists(&dst_abs) {
+                sc.title = Some(safe_stem);
+                save_sidecar(&dst_abs, &sc)?;
+            }
+            self.index_artifact_file(&dst_abs)?;
+        } else {
+            let content = fs::read_to_string(&src_abs).unwrap_or_default();
+            let updated_content = {
+                let mut lines: Vec<String> = content.lines().map(|l| l.to_string()).collect();
+                if let Some(first_non_empty) = lines.iter_mut().find(|l| !l.trim().is_empty()) {
+                    if first_non_empty.trim() == format!("# {}", old_stem) {
+                        *first_non_empty = format!("# {}", safe_stem);
+                        Some(if content.ends_with('\n') {
+                            format!("{}\n", lines.join("\n"))
+                        } else {
+                            lines.join("\n")
+                        })
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                }
+            };
+            self.handle_unlink(&old_canon);
+            fs::rename(&src_abs, &dst_abs).map_err(|e| e.to_string())?;
+            if let Some(next_md) = updated_content {
+                atomic_write(&dst_abs, next_md.as_bytes())?;
+            }
+            self.index_file(&dst_abs)?;
+        }
+        self.get_snapshot()
+    }
+
+    pub fn move_item(
+        &mut self,
+        source_rel_path: &str,
+        target_dir_rel_path: Option<&str>,
+    ) -> Result<VaultSnapshot, String> {
+        let root = self
+            .vault_root
+            .clone()
+            .ok_or_else(|| "No Vault is currently open".to_string())?;
+        let src_abs = self.resolve_inside_vault(Some(source_rel_path))?;
+        if src_abs == root || !src_abs.exists() {
+            return Err("要移动的文件或文件夹不存在".to_string());
+        }
+        let target_dir_abs = self.resolve_inside_vault(target_dir_rel_path)?;
+        if !target_dir_abs.is_dir() {
+            return Err("目标文件夹不存在".to_string());
+        }
+        if src_abs.parent() == Some(target_dir_abs.as_path()) {
+            return self.get_snapshot();
+        }
+        if src_abs.is_dir() && (target_dir_abs == src_abs || target_dir_abs.starts_with(&src_abs)) {
+            return Err("不能将文件夹移动到自身或其子目录中".to_string());
+        }
+        let file_name = src_abs
+            .file_name()
+            .ok_or_else(|| "无法解析源文件名".to_string())?;
+        let dst_abs = target_dir_abs.join(file_name);
+        if dst_abs.exists() {
+            return Err("目标目录中已存在同名文件或文件夹".to_string());
+        }
+
+        if src_abs.is_dir() {
+            fs::rename(&src_abs, &dst_abs).map_err(|e| e.to_string())?;
+            self.scan_and_index_all()?;
+            return self.get_snapshot();
+        }
+
+        let old_canon = fs::canonicalize(&src_abs).unwrap_or_else(|_| src_abs.clone());
+        self.handle_unlink(&old_canon);
+        if is_artifact_file(&src_abs) {
+            self.move_artifact_with_companions(&src_abs, &dst_abs)?;
+            self.index_artifact_file(&dst_abs)?;
+        } else {
+            fs::rename(&src_abs, &dst_abs).map_err(|e| e.to_string())?;
+            self.index_file(&dst_abs)?;
+        }
+        self.get_snapshot()
+    }
+
+    pub fn delete_item(&mut self, rel_path: &str) -> Result<VaultSnapshot, String> {
+        let root = self
+            .vault_root
+            .clone()
+            .ok_or_else(|| "No Vault is currently open".to_string())?;
+        let target_abs = self.resolve_inside_vault(Some(rel_path))?;
+        if target_abs == root || !target_abs.exists() {
+            return Err("要删除的文件或文件夹不存在".to_string());
+        }
+
+        if target_abs.is_dir() {
+            fs::remove_dir_all(&target_abs).map_err(|e| e.to_string())?;
+            self.scan_and_index_all()?;
+            return self.get_snapshot();
+        }
+
+        let canon = fs::canonicalize(&target_abs).unwrap_or_else(|_| target_abs.clone());
+        if is_artifact_file(&target_abs) {
+            let sidecar_path = get_sidecar_path(&target_abs);
+            let note_path = get_companion_note_path(&target_abs);
+            if sidecar_path.is_file() {
+                let _ = fs::remove_file(sidecar_path);
+            }
+            if note_path.is_file() {
+                let _ = fs::remove_file(note_path);
+            }
+        }
+        fs::remove_file(&target_abs).map_err(|e| e.to_string())?;
+        self.handle_unlink(&canon);
+        self.get_snapshot()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn make_manager() -> VaultManager {
+        VaultManager::new(
+            Arc::new(RwLock::new(HashMap::new())),
+            Arc::new(Mutex::new(None)),
+            0,
+        )
+    }
+
+    #[test]
+    fn empty_folders_and_nested_tags_are_indexed() {
+        let dir = tempdir().unwrap();
+        let vault = dir.path();
+        fs::create_dir_all(vault.join("空专题")).unwrap();
+        fs::write(
+            vault.join("笔记.md"),
+            "# 嵌套标签测试\n\n这里引用 #AI/Transformer 和 #算法//排序/。\n",
+        )
+        .unwrap();
+
+        let mut mgr = make_manager();
+        let snap = mgr.open(vault).unwrap();
+        assert!(snap.tree.iter().any(|n| n.node_type == "dir" && n.name == "空专题"));
+        let md_doc = snap.docs.iter().find(|d| d.kind == DocKind::Markdown).unwrap();
+        assert!(md_doc.tags.contains(&"AI/Transformer".to_string()));
+        assert!(md_doc.tags.contains(&"算法/排序".to_string()));
+    }
+
+    #[test]
+    fn create_rename_move_delete_preserve_sidecar_and_note() {
+        let dir = tempdir().unwrap();
+        let vault = dir.path();
+
+        let mut mgr = make_manager();
+        mgr.open(vault).unwrap();
+
+        mgr.create_folder(None, "AI与深度学习").unwrap();
+        mgr.create_folder(Some("AI与深度学习"), "子专题").unwrap();
+
+        let imported = mgr
+            .import_html(&ImportHtmlPayload {
+                html: "<html><head><title>注意力图解</title></head><body><h1>Self-Attention</h1></body></html>".into(),
+                filename: Some("attention-demo".into()),
+                target_dir: None,
+                prompt: None,
+                source_model: Some("Claude".into()),
+                tags: Some(vec!["#AI/Transformer".into(), "可视化".into()]),
+                format: None,
+            })
+            .unwrap();
+        let original_doc_id = imported.doc_id.clone();
+
+        let mut st = HashMap::new();
+        st.insert("slider".into(), "88".into());
+        mgr.save_doc_state(&original_doc_id, st).unwrap();
+        mgr.write_note(&original_doc_id, "关联笔记内容").unwrap();
+
+        let moved = mgr
+            .move_item("attention-demo.html", Some("AI与深度学习/子专题"))
+            .unwrap();
+        let moved_doc = moved
+            .docs
+            .iter()
+            .find(|d| d.doc_id == original_doc_id)
+            .expect("doc_id should remain unchanged after move");
+        assert_eq!(moved_doc.rel_path, "AI与深度学习/子专题/attention-demo.html");
+        assert!(moved_doc.has_note);
+
+        let moved_detail = mgr.get_doc_detail(&original_doc_id).unwrap().unwrap();
+        assert_eq!(
+            moved_detail.sidecar.unwrap().state.get("slider").map(String::as_str),
+            Some("88")
+        );
+        assert_eq!(moved_detail.note_content, "关联笔记内容");
+
+        let renamed = mgr
+            .rename_item("AI与深度学习/子专题/attention-demo.html", "注意力机制图解")
+            .unwrap();
+        let renamed_doc = renamed
+            .docs
+            .iter()
+            .find(|d| d.doc_id == original_doc_id)
+            .unwrap();
+        assert_eq!(
+            renamed_doc.rel_path,
+            "AI与深度学习/子专题/注意力机制图解.html"
+        );
+        assert_eq!(renamed_doc.title, "注意力机制图解");
+
+        let self_move_err = mgr
+            .move_item("AI与深度学习", Some("AI与深度学习/子专题"))
+            .unwrap_err();
+        assert!(self_move_err.contains("自身或"));
+
+        let created_note = mgr
+            .create_markdown_note(Some("AI与深度学习"), "实验记录")
+            .unwrap();
+        assert!(created_note
+            .snapshot
+            .docs
+            .iter()
+            .any(|d| d.doc_id == created_note.doc_id && d.rel_path == "AI与深度学习/实验记录.md"));
+
+        let after_del = mgr
+            .delete_item("AI与深度学习/子专题/注意力机制图解.html")
+            .unwrap();
+        assert!(!after_del.docs.iter().any(|d| d.doc_id == original_doc_id));
+        assert!(!vault.join("AI与深度学习/子专题/注意力机制图解.mica.json").exists());
+        assert!(!vault.join("AI与深度学习/子专题/注意力机制图解.note.md").exists());
     }
 }

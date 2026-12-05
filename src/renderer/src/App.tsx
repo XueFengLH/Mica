@@ -11,6 +11,7 @@ import {
 import { AlertCircle, CheckCircle2, FileCode2, Sparkles } from 'lucide-react'
 import type { VaultDocSummary, VaultSnapshot } from '../../shared/types'
 import { useVaultStore, type OpenDocOptions } from './store/useVaultStore'
+import { collectFolderPaths } from './utils/hierarchy'
 import { TitleBar } from './components/TitleBar'
 import { Sidebar } from './components/Sidebar'
 import { GalleryTabPane } from './components/GalleryView'
@@ -62,6 +63,7 @@ export const App: React.FC = () => {
     sidebarVisible,
     showSearchModal,
     showPasteModal,
+    pasteTargetDir,
     isLoading,
     errorMessage,
     infoMessage,
@@ -75,16 +77,24 @@ export const App: React.FC = () => {
     importFilesDialog,
     importFilePaths,
     importHtmlSource,
+    createFolder,
+    createMarkdownNote,
+    renameItem,
+    moveItem,
+    deleteItem,
     setNetworkStats,
     toggleTagFilter,
     clearTagFilters,
     setSidebarVisible,
     setShowSearchModal,
     setShowPasteModal,
+    openPasteModal,
     setInfoMessage,
     clearError,
     registerWorkspaceBridge
   } = useVaultStore()
+
+  const folders = useMemo(() => collectFolderPaths(snapshot?.tree ?? []), [snapshot?.tree])
 
   const dockApiRef = useRef<DockviewApi | null>(null)
   const layoutSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -189,12 +199,15 @@ export const App: React.FC = () => {
       refreshSnapshot(nextSnap)
       const api = dockApiRef.current
       if (api) {
-        const validIds = new Set(nextSnap.docs.map((d) => d.docId))
+        const docById = new Map(nextSnap.docs.map((d) => [d.docId, d]))
         for (const panel of [...api.panels]) {
           if (panel.id.startsWith('doc:')) {
             const pDocId = panel.id.slice(4)
-            if (!validIds.has(pDocId)) {
+            const matchedDoc = docById.get(pDocId)
+            if (!matchedDoc) {
               panel.api.close()
+            } else if (panel.title !== matchedDoc.title) {
+              panel.api.setTitle(matchedDoc.title)
             }
           }
         }
@@ -352,6 +365,8 @@ export const App: React.FC = () => {
   }
 
   const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    const hasFiles = Array.from(e.dataTransfer.types).includes('Files')
+    if (!hasFiles) return
     e.preventDefault()
     setIsDraggingFiles(false)
     const files = Array.from(e.dataTransfer.files)
@@ -367,6 +382,7 @@ export const App: React.FC = () => {
     <div
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#121215] text-zinc-100"
       onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes('Files')) return
         e.preventDefault()
         setIsDraggingFiles(true)
       }}
@@ -398,6 +414,13 @@ export const App: React.FC = () => {
             onSelectDoc={(docId, opts) => openDoc(docId, opts)}
             onToggleTag={toggleTagFilter}
             onClearTags={clearTagFilters}
+            onCreateFolder={createFolder}
+            onCreateMarkdownNote={createMarkdownNote}
+            onRenameItem={renameItem}
+            onMoveItem={moveItem}
+            onDeleteItem={deleteItem}
+            onOpenPasteModal={(targetDir) => openPasteModal(targetDir)}
+            onImportFilesDialog={(targetDir) => void importFilesDialog(targetDir)}
           />
         )}
 
@@ -468,6 +491,8 @@ export const App: React.FC = () => {
 
       <PasteImportModal
         open={showPasteModal}
+        folders={folders}
+        defaultTargetDir={pasteTargetDir}
         onClose={() => setShowPasteModal(false)}
         onImport={importHtmlSource}
       />

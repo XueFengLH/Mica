@@ -377,7 +377,7 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
                       type="text"
                       value={tagDraft}
                       onChange={(e) => setTagDraft(e.target.value)}
-                      placeholder="逗号分隔标签..."
+                      placeholder="支持 / 分层，如 AI/Transformer..."
                       className="min-w-0 flex-1 rounded-lg border border-white/[0.08] bg-[#121215] px-2.5 py-1 text-xs text-zinc-100 placeholder-zinc-600 focus:border-amber-400/60 focus:outline-none"
                     />
                     <button

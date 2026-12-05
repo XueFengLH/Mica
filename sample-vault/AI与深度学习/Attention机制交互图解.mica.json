@@ -3,13 +3,19 @@
   "docId": "badae41e-1e7e-43d9-99da-8f4226b6d3df",
   "sha256": "700ef727948ce399dc4e99db4b75cde2d2d37ac3d36ff25d4d01c69a0e6b7902",
   "title": "Attention 机制交互图解",
-  "tags": [],
+  "tags": [
+    "AI/Transformer",
+    "AI/注意力机制"
+  ],
   "autoFeatures": [
     "可交互"
   ],
   "darkMode": "original",
-  "state": {},
+  "state": {
+    "mica_demo_temp": "0.3",
+    "mica_demo_active_token": "4"
+  },
   "annotations": [],
   "createdAt": "2026-12-05T02:34:51.660Z",
-  "updatedAt": "2026-12-05T02:34:51.661Z"
+  "updatedAt": "2026-12-05T03:08:41.619714400+00:00"
 }

@@ -226,6 +226,13 @@ pub struct ImportHtmlResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CreateNoteResponse {
+    pub doc_id: String,
+    pub snapshot: VaultSnapshot,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DocDetailResponse {
     pub doc: VaultDocSummary,
     pub sidecar: Option<MicaSidecar>,
