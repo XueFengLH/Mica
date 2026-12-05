@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { FileCode2, FileText, Search, X } from 'lucide-react'
+import { Atom, FileCode2, FileText, Search, X } from 'lucide-react'
 import type { SearchResultItem } from '../../../shared/types'
 
 interface SearchModalProps {
@@ -126,7 +126,9 @@ export const SearchModal: React.FC<SearchModalProps> = ({ open, onClose, onSelec
                       }`}
                     >
                       <div className="flex items-center gap-2">
-                        {item.kind === 'html' ? (
+                        {item.kind === 'jsx' ? (
+                          <Atom className="h-4 w-4 shrink-0 text-indigo-400" />
+                        ) : item.kind === 'html' ? (
                           <FileCode2 className="h-4 w-4 shrink-0 text-amber-400" />
                         ) : (
                           <FileText className="h-4 w-4 shrink-0 text-sky-400" />

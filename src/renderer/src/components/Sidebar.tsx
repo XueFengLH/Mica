@@ -1,42 +1,69 @@
 import React, { useMemo, useState } from 'react'
 import {
+  Atom,
   ChevronDown,
   ChevronRight,
   Code2,
+  Columns2,
   FileCode2,
   FileText,
   Folder,
   FolderOpen,
   LayoutGrid,
-  List,
   Plus,
   Search,
   Sparkles,
   Tag
 } from 'lucide-react'
 import type { VaultDocSummary, VaultFileNode } from '../../../shared/types'
+import type { OpenDocOptions } from '../store/useVaultStore'
 
 interface SidebarProps {
   vaultName: string
   tree: VaultFileNode[]
   docs: VaultDocSummary[]
   activeDocId: string | null
-  viewMode: 'reader' | 'gallery'
-  selectedTag: string | null
-  onSelectDoc: (docId: string) => void
-  onChangeViewMode: (mode: 'reader' | 'gallery') => void
-  onSelectTag: (tag: string | null) => void
+  selectedTags: string[]
+  onSelectDoc: (docId: string, options?: OpenDocOptions) => void
+  onOpenGallery: () => void
+  onToggleTag: (tag: string) => void
+  onClearTags: () => void
   onOpenVaultDialog: () => void
   onImportFilesDialog: () => void
   onOpenPasteModal: () => void
   onOpenSearchModal: () => void
 }
 
+const DocIcon: React.FC<{ kind: 'html' | 'jsx' | 'markdown'; active: boolean }> = ({
+  kind,
+  active
+}) => {
+  if (kind === 'jsx') {
+    return (
+      <Atom
+        className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-indigo-300' : 'text-indigo-400/90'}`}
+      />
+    )
+  }
+  if (kind === 'html') {
+    return (
+      <FileCode2
+        className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-amber-300' : 'text-amber-400/80'}`}
+      />
+    )
+  }
+  return (
+    <FileText
+      className={`h-3.5 w-3.5 shrink-0 ${active ? 'text-sky-300' : 'text-sky-400/80'}`}
+    />
+  )
+}
+
 const TreeItem: React.FC<{
   node: VaultFileNode
   depth: number
   activeDocId: string | null
-  onSelectDoc: (docId: string) => void
+  onSelectDoc: (docId: string, options?: OpenDocOptions) => void
 }> = ({ node, depth, activeDocId, onSelectDoc }) => {
   const [expanded, setExpanded] = useState(true)
 
@@ -75,37 +102,48 @@ const TreeItem: React.FC<{
   }
 
   const isActive = node.docId === activeDocId
-  const isHtml = node.type === 'html'
 
   return (
-    <button
-      type="button"
-      onClick={() => node.docId && onSelectDoc(node.docId)}
+    <div
       style={{ paddingLeft: `${10 + depth * 12}px` }}
-      className={`group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition ${
+      className={`group flex w-full items-center gap-1.5 rounded-md pr-1.5 text-xs transition ${
         isActive
           ? 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/30'
           : 'text-zinc-300 hover:bg-zinc-800/70 hover:text-zinc-100'
       }`}
-      title={node.relPath}
     >
-      {isHtml ? (
-        <FileCode2
-          className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-amber-400' : 'text-amber-400/80'}`}
-        />
-      ) : (
-        <FileText
-          className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-sky-300' : 'text-sky-400/80'}`}
-        />
-      )}
-      <span className="flex-1 truncate">{node.title || node.name}</span>
+      <button
+        type="button"
+        onClick={(e) =>
+          node.docId &&
+          onSelectDoc(node.docId, { splitRight: e.ctrlKey || e.metaKey })
+        }
+        className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
+        title={`${node.relPath}（Ctrl+点击 在右侧分屏打开）`}
+      >
+        <DocIcon kind={node.type} active={isActive} />
+        <span className="flex-1 truncate">{node.title || node.name}</span>
+      </button>
       {node.hasNote && (
         <span
           className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400/80"
           title="包含伴随笔记"
         />
       )}
-    </button>
+      {node.docId && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onSelectDoc(node.docId!, { splitRight: true })
+          }}
+          className="hidden shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-amber-300 group-hover:block"
+          title="在右侧分屏打开"
+        >
+          <Columns2 className="h-3 w-3" />
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -114,11 +152,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   tree,
   docs,
   activeDocId,
-  viewMode,
-  selectedTag,
+  selectedTags,
   onSelectDoc,
-  onChangeViewMode,
-  onSelectTag,
+  onOpenGallery,
+  onToggleTag,
+  onClearTags,
   onOpenVaultDialog,
   onImportFilesDialog,
   onOpenPasteModal,
@@ -135,9 +173,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [docs])
 
   const filteredDocs = useMemo(() => {
-    if (!selectedTag) return []
-    return docs.filter((d) => d.tags.includes(selectedTag))
-  }, [docs, selectedTag])
+    if (selectedTags.length === 0) return []
+    return docs.filter((d) => selectedTags.every((t) => d.tags.includes(t)))
+  }, [docs, selectedTags])
 
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950">
@@ -181,9 +219,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={onOpenPasteModal}
             className="flex items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-2 py-1.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/30 transition hover:bg-amber-500/25"
+            title="粘贴 HTML 或 React JSX/TSX 源码 (Ctrl+Shift+V)"
           >
             <Code2 className="h-3.5 w-3.5" />
-            <span>粘贴 HTML</span>
+            <span>粘贴源码</span>
           </button>
           <button
             type="button"
@@ -195,102 +234,104 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         </div>
 
-        {/* View Mode Switch */}
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-900 p-0.5">
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('reader')}
-            className={`flex items-center justify-center gap-1.5 rounded-md py-1 text-xs transition ${
-              viewMode === 'reader'
-                ? 'bg-zinc-800 font-medium text-zinc-100 shadow-xs'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <List className="h-3.5 w-3.5" />
-            <span>阅读视图</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onChangeViewMode('gallery')}
-            className={`flex items-center justify-center gap-1.5 rounded-md py-1 text-xs transition ${
-              viewMode === 'gallery'
-                ? 'bg-zinc-800 font-medium text-zinc-100 shadow-xs'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-            <span>画廊视图</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onOpenGallery}
+          className="flex w-full items-center justify-between rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-xs text-zinc-300 transition hover:border-amber-500/40 hover:bg-zinc-900"
+        >
+          <span className="flex items-center gap-1.5">
+            <LayoutGrid className="h-3.5 w-3.5 text-amber-400" />
+            <span>打开知识库画廊</span>
+          </span>
+          <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-500">
+            Ctrl+G
+          </kbd>
+        </button>
       </div>
 
-      {/* Tag filter strip */}
+      {/* Multi-Tag Filter Strip */}
       {allTags.length > 0 && (
         <div className="border-b border-zinc-800/80 px-2.5 py-2">
           <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-zinc-500">
             <span className="flex items-center gap-1">
               <Tag className="h-3 w-3" />
-              标签过滤
+              标签过滤（支持多选）
             </span>
-            {selectedTag && (
+            {selectedTags.length > 0 && (
               <button
                 type="button"
-                onClick={() => onSelectTag(null)}
+                onClick={onClearTags}
                 className="text-amber-400 hover:underline"
               >
-                清除
+                清除 ({selectedTags.length})
               </button>
             )}
           </div>
           <div className="flex flex-wrap gap-1">
-            {allTags.slice(0, 12).map(([tag, count]) => (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => onSelectTag(selectedTag === tag ? null : tag)}
-                className={`rounded px-1.5 py-0.5 text-[11px] transition ${
-                  selectedTag === tag
-                    ? 'bg-amber-500 text-zinc-950 font-medium'
-                    : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-                }`}
-              >
-                #{tag} <span className="opacity-60">{count}</span>
-              </button>
-            ))}
+            {allTags.slice(0, 14).map(([tag, count]) => {
+              const active = selectedTags.includes(tag)
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => onToggleTag(tag)}
+                  className={`rounded px-1.5 py-0.5 text-[11px] transition ${
+                    active
+                      ? 'bg-amber-500 font-medium text-zinc-950'
+                      : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
+                  }`}
+                >
+                  #{tag} <span className="opacity-60">{count}</span>
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
 
       {/* File Tree or Tag Filtered List */}
       <div className="flex-1 overflow-y-auto p-2">
-        {selectedTag ? (
+        {selectedTags.length > 0 ? (
           <div className="space-y-0.5">
             <div className="px-2 py-1 text-[11px] text-zinc-500">
-              标签 #{selectedTag} ({filteredDocs.length})
+              交集匹配 ({filteredDocs.length})
             </div>
-            {filteredDocs.map((doc) => (
-              <button
-                key={doc.docId}
-                type="button"
-                onClick={() => onSelectDoc(doc.docId)}
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition ${
-                  doc.docId === activeDocId
-                    ? 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/30'
-                    : 'text-zinc-300 hover:bg-zinc-800/70'
-                }`}
-              >
-                {doc.kind === 'html' ? (
-                  <FileCode2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-                )}
-                <span className="truncate">{doc.title}</span>
-              </button>
-            ))}
+            {filteredDocs.map((doc) => {
+              const active = doc.docId === activeDocId
+              return (
+                <div
+                  key={doc.docId}
+                  className={`group flex w-full items-center gap-1.5 rounded-md px-2 text-xs transition ${
+                    active
+                      ? 'bg-amber-500/15 text-amber-200 ring-1 ring-amber-500/30'
+                      : 'text-zinc-300 hover:bg-zinc-800/70'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={(e) =>
+                      onSelectDoc(doc.docId, { splitRight: e.ctrlKey || e.metaKey })
+                    }
+                    className="flex min-w-0 flex-1 items-center gap-2 py-1.5 text-left"
+                  >
+                    <DocIcon kind={doc.kind} active={active} />
+                    <span className="truncate">{doc.title}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectDoc(doc.docId, { splitRight: true })}
+                    className="hidden shrink-0 rounded p-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-amber-300 group-hover:block"
+                    title="在右侧分屏打开"
+                  >
+                    <Columns2 className="h-3 w-3" />
+                  </button>
+                </div>
+              )
+            })}
           </div>
         ) : tree.length === 0 ? (
           <div className="px-3 py-8 text-center text-xs text-zinc-500">
-            Vault 为空，拖拽或粘贴 HTML 即可入库
+            Vault 为空，拖拽或粘贴 HTML / JSX 即可入库
           </div>
         ) : (
           <div className="space-y-0.5">
@@ -307,9 +348,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Footer count */}
-      <div className="border-t border-zinc-800/80 px-3 py-1.5 text-[11px] text-zinc-500">
-        共 {docs.length} 篇资料 · 拖拽 .html / .md 到窗口导入
+      {/* Footer shortcuts hint */}
+      <div className="border-t border-zinc-800/80 px-3 py-1.5 text-[10px] text-zinc-500">
+        共 {docs.length} 篇资料 · Ctrl+B 折叠 · 拖放入库
       </div>
     </aside>
   )

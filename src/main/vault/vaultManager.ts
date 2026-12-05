@@ -19,13 +19,15 @@ import type {
 import { OffscreenHtmlExtractor } from '../indexer/htmlExtractor'
 import { SearchIndex } from '../indexer/searchIndex'
 import { AssetCacheProxy, type ProxyFetcher } from '../runtime/assetProxy'
+import { extractJsxTitleAndFeatures } from '../runtime/jsxRuntime'
 import { importFilesFromPaths, importHtmlSource, extractTitleAndFeatures } from './importer'
 import {
   atomicWriteFileSync,
   computeSha256,
   getCompanionNotePath,
+  isArtifactFile,
   isCompanionNoteFile,
-  isHtmlFile,
+  isJsxFile,
   isSidecarFile,
   loadOrCreateSidecar,
   readCompanionNote,
@@ -220,9 +222,9 @@ export class VaultManager {
 
     if (isSidecarFile(absPath)) {
       const base = absPath.slice(0, -'.mica.json'.length)
-      for (const ext of ['.html', '.htm']) {
+      for (const ext of ['.html', '.htm', '.jsx', '.tsx']) {
         if (fs.existsSync(base + ext)) {
-          this.indexHtmlFile(base + ext)
+          this.indexArtifactFile(base + ext)
           break
         }
       }
@@ -231,30 +233,34 @@ export class VaultManager {
 
     if (isCompanionNoteFile(absPath)) {
       const base = absPath.slice(0, -'.note.md'.length)
-      for (const ext of ['.html', '.htm']) {
+      for (const ext of ['.html', '.htm', '.jsx', '.tsx']) {
         if (fs.existsSync(base + ext)) {
-          this.indexHtmlFile(base + ext)
+          this.indexArtifactFile(base + ext)
           break
         }
       }
       return
     }
 
-    if (isHtmlFile(absPath)) {
-      this.indexHtmlFile(absPath)
+    if (isArtifactFile(absPath)) {
+      this.indexArtifactFile(absPath)
     } else if (absPath.toLowerCase().endsWith('.md')) {
       this.indexMarkdownFile(absPath)
     }
   }
 
-  private indexHtmlFile(absPath: string): void {
+  private indexArtifactFile(absPath: string): void {
     if (!this.vaultRoot || !this.index || !fs.existsSync(absPath)) return
     const relPath = path.relative(this.vaultRoot, absPath).replace(/\\/g, '/')
     const name = path.basename(absPath)
-    const htmlBuf = fs.readFileSync(absPath)
-    const htmlStr = htmlBuf.toString('utf-8')
-    const sha256 = computeSha256(htmlBuf)
-    const extracted = extractTitleAndFeatures(htmlStr, path.parse(absPath).name)
+    const fileBuf = fs.readFileSync(absPath)
+    const fileStr = fileBuf.toString('utf-8')
+    const sha256 = computeSha256(fileBuf)
+    const kind: DocKind = isJsxFile(absPath) ? 'jsx' : 'html'
+    const extracted =
+      kind === 'jsx'
+        ? extractJsxTitleAndFeatures(fileStr, path.parse(absPath).name)
+        : extractTitleAndFeatures(fileStr, path.parse(absPath).name)
 
     let sidecar = readSidecarIfExists(absPath)
     if (!sidecar) {
@@ -297,7 +303,7 @@ export class VaultManager {
     this.index.upsertDocument({
       docId: sidecar.docId,
       relPath,
-      kind: 'html',
+      kind,
       title,
       tags: sidecar.tags,
       prompt: sidecar.prompt,
@@ -311,7 +317,7 @@ export class VaultManager {
       docId: sidecar.docId,
       relPath,
       name,
-      kind: 'html',
+      kind,
       title,
       tags: sidecar.tags,
       autoFeatures: sidecar.autoFeatures,
@@ -327,7 +333,7 @@ export class VaultManager {
       docId: sidecar.docId,
       absPath,
       relPath,
-      kind: 'html',
+      kind,
       summary,
       sidecar
     })
@@ -341,8 +347,8 @@ export class VaultManager {
 
   private reindexHtmlById(docId: string): void {
     const rec = this.docsById.get(docId)
-    if (!rec || rec.kind !== 'html') return
-    this.indexHtmlFile(rec.absPath)
+    if (!rec || rec.kind === 'markdown') return
+    this.indexArtifactFile(rec.absPath)
   }
 
   private indexMarkdownFile(absPath: string): void {
@@ -405,9 +411,9 @@ export class VaultManager {
       this.index?.removeDocument(docId)
     } else if (isCompanionNoteFile(absPath)) {
       const base = absPath.slice(0, -'.note.md'.length)
-      for (const ext of ['.html', '.htm']) {
+      for (const ext of ['.html', '.htm', '.jsx', '.tsx']) {
         if (fs.existsSync(base + ext)) {
-          this.indexHtmlFile(base + ext)
+          this.indexArtifactFile(base + ext)
           break
         }
       }
@@ -547,7 +553,7 @@ export class VaultManager {
 
   public updateDocMeta(docId: string, patch: DocMetaUpdate): DocDetailResponse | null {
     const rec = this.resolveDoc(docId)
-    if (!rec || rec.kind !== 'html') return null
+    if (!rec || rec.kind === 'markdown') return null
     const current = loadOrCreateSidecar(rec.absPath)
     const next: MicaSidecar = {
       ...current,
@@ -559,14 +565,14 @@ export class VaultManager {
       ...(patch.darkMode !== undefined ? { darkMode: patch.darkMode } : {})
     }
     saveSidecar(rec.absPath, next)
-    this.indexHtmlFile(rec.absPath)
+    this.indexArtifactFile(rec.absPath)
     this.scheduleSnapshotBroadcast()
     return this.getDocDetail(docId)
   }
 
   public saveDocState(docId: string, state: Record<string, string>): void {
     const rec = this.resolveDoc(docId)
-    if (!rec || rec.kind !== 'html') return
+    if (!rec || rec.kind === 'markdown') return
     const current = loadOrCreateSidecar(rec.absPath)
     current.state = state
     saveSidecar(rec.absPath, current)
@@ -575,13 +581,13 @@ export class VaultManager {
 
   public updateRenderedText(docId: string, text: string): void {
     const rec = this.resolveDoc(docId)
-    if (!rec || rec.kind !== 'html') return
+    if (!rec || rec.kind === 'markdown') return
     const cleaned = text.replace(/\s+/g, ' ').trim()
     if (!cleaned) return
     const prev = this.renderedTextCache.get(rec.docId)
     if (prev === cleaned) return
     this.renderedTextCache.set(rec.docId, cleaned)
-    this.indexHtmlFile(rec.absPath)
+    this.indexArtifactFile(rec.absPath)
   }
 
   public readNote(docId: string): string {
@@ -601,7 +607,7 @@ export class VaultManager {
       this.indexMarkdownFile(rec.absPath)
     } else {
       writeCompanionNote(rec.absPath, content)
-      this.indexHtmlFile(rec.absPath)
+      this.indexArtifactFile(rec.absPath)
     }
     this.scheduleSnapshotBroadcast()
   }
@@ -636,9 +642,26 @@ export class VaultManager {
     const rec = this.resolveDoc(docId)
     if (!rec) return []
     const parsed = path.parse(rec.relPath)
-    const relNoExt = rec.relPath.replace(/\.(html?|md)$/i, '')
+    const relNoExt = rec.relPath.replace(/\.(html?|jsx|tsx|md)$/i, '')
     const candidates = [rec.summary.title, parsed.name, relNoExt, rec.relPath]
     return this.index.getBacklinks(candidates, rec.docId)
+  }
+
+  public loadWorkspaceLayout(): unknown | null {
+    if (!this.vaultRoot) return null
+    const layoutPath = path.join(this.vaultRoot, '.mica', 'cache', 'workspace-layout.json')
+    if (!fs.existsSync(layoutPath)) return null
+    try {
+      return JSON.parse(fs.readFileSync(layoutPath, 'utf-8')) as unknown
+    } catch {
+      return null
+    }
+  }
+
+  public saveWorkspaceLayout(layout: unknown): void {
+    if (!this.vaultRoot) return
+    const layoutPath = path.join(this.vaultRoot, '.mica', 'cache', 'workspace-layout.json')
+    atomicWriteFileSync(layoutPath, JSON.stringify(layout, null, 2))
   }
 
   public getNetworkMode(): NetworkMode {

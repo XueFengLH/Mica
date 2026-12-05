@@ -4,6 +4,7 @@ import type {
   DocDetailResponse,
   DocMetaUpdate,
   DocNetworkStats,
+  ExportResult,
   ImportHtmlPayload,
   NetworkMode,
   SearchResultItem,
@@ -29,6 +30,10 @@ export interface MicaApi {
   setNetworkMode: (mode: NetworkMode) => Promise<NetworkMode>
   getNetworkStats: () => Promise<DocNetworkStats>
   openExternalInBrowser: (docId: string) => Promise<void>
+  exportStandaloneHtmlDialog: (docId: string) => Promise<ExportResult>
+  exportOfflineZipDialog: (docId: string) => Promise<ExportResult>
+  loadWorkspaceLayout: () => Promise<unknown | null>
+  saveWorkspaceLayout: (layout: unknown) => Promise<void>
   onVaultChanged: (callback: (snapshot: VaultSnapshot) => void) => () => void
   onNetworkStatsChanged: (callback: (stats: DocNetworkStats) => void) => () => void
 }
@@ -52,6 +57,10 @@ const api: MicaApi = {
   setNetworkMode: (mode) => ipcRenderer.invoke('network:setMode', mode),
   getNetworkStats: () => ipcRenderer.invoke('network:getStats'),
   openExternalInBrowser: (docId) => ipcRenderer.invoke('app:openExternal', docId),
+  exportStandaloneHtmlDialog: (docId) => ipcRenderer.invoke('doc:exportHtmlDialog', docId),
+  exportOfflineZipDialog: (docId) => ipcRenderer.invoke('doc:exportZipDialog', docId),
+  loadWorkspaceLayout: () => ipcRenderer.invoke('workspace:loadLayout'),
+  saveWorkspaceLayout: (layout) => ipcRenderer.invoke('workspace:saveLayout', layout),
   onVaultChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, snapshot: VaultSnapshot) => callback(snapshot)
     ipcRenderer.on('vault:changed', listener)

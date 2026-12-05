@@ -1,7 +1,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import * as parse5 from 'parse5'
-import type { HeadingItem } from '../../shared/types'
+import type { DocKind, HeadingItem } from '../../shared/types'
+import { extractJsxTitleAndFeatures } from '../runtime/jsxRuntime'
 import { loadOrCreateSidecar } from './sidecar'
 
 export interface ExtractedHtmlSummary {
@@ -167,19 +168,46 @@ export interface ImportHtmlInput {
   prompt?: string
   sourceModel?: string
   tags?: string[]
+  format?: 'html' | 'jsx' | 'tsx'
+}
+
+export function detectCodeFormat(source: string): 'html' | 'tsx' {
+  const trimmed = source.trim()
+  if (/^\s*(<!doctype|<html\b)/i.test(trimmed)) {
+    return 'html'
+  }
+  if (
+    /(^\s*import\s+[\s\S]*?\s+from\s+['"]react['"]|export\s+default\s+(?:function|const|class)|return\s*\(\s*<)/m.test(
+      trimmed
+    ) &&
+    !(/<body\b/i.test(trimmed))
+  ) {
+    return 'tsx'
+  }
+  return 'html'
 }
 
 export function importHtmlSource(
   vaultRoot: string,
   input: ImportHtmlInput
-): { absPath: string; relPath: string; docId: string } {
+): { absPath: string; relPath: string; docId: string; kind: DocKind } {
   const destDir = resolveTargetDirInsideVault(vaultRoot, input.targetDir)
-  const extracted = extractTitleAndFeatures(input.html)
+  const format = input.format ?? detectCodeFormat(input.html)
+  const isJsx = format === 'jsx' || format === 'tsx'
+  const ext = format === 'jsx' ? '.jsx' : format === 'tsx' ? '.tsx' : '.html'
+
+  const extracted = isJsx
+    ? extractJsxTitleAndFeatures(
+        input.html,
+        input.filename ? path.parse(input.filename).name : 'ReactArtifact'
+      )
+    : extractTitleAndFeatures(input.html)
+
   const rawBase = input.filename
     ? path.parse(input.filename).name
     : extracted.title
   const safeBase = sanitizeFilename(rawBase)
-  const absPath = resolveUniqueFilePath(destDir, safeBase, '.html')
+  const absPath = resolveUniqueFilePath(destDir, safeBase, ext)
 
   fs.writeFileSync(absPath, input.html, 'utf-8')
 
@@ -194,7 +222,8 @@ export function importHtmlSource(
   return {
     absPath,
     relPath: path.relative(vaultRoot, absPath).replace(/\\/g, '/'),
-    docId: sidecar.docId
+    docId: sidecar.docId,
+    kind: isJsx ? 'jsx' : 'html'
   }
 }
 
@@ -202,9 +231,9 @@ export function importFilesFromPaths(
   vaultRoot: string,
   filePaths: string[],
   targetDir?: string
-): Array<{ absPath: string; relPath: string; kind: 'html' | 'markdown' }> {
+): Array<{ absPath: string; relPath: string; kind: DocKind }> {
   const destDir = resolveTargetDirInsideVault(vaultRoot, targetDir)
-  const imported: Array<{ absPath: string; relPath: string; kind: 'html' | 'markdown' }> = []
+  const imported: Array<{ absPath: string; relPath: string; kind: DocKind }> = []
 
   for (const srcPath of filePaths) {
     if (!fs.existsSync(srcPath) || !fs.statSync(srcPath).isFile()) continue
@@ -225,6 +254,21 @@ export function importFilesFromPaths(
         absPath: destPath,
         relPath: path.relative(vaultRoot, destPath).replace(/\\/g, '/'),
         kind: 'html'
+      })
+    } else if (lowerExt === '.jsx' || lowerExt === '.tsx') {
+      const source = fs.readFileSync(srcPath, 'utf-8')
+      const safeBase = sanitizeFilename(parsed.name)
+      const destPath = resolveUniqueFilePath(destDir, safeBase, lowerExt)
+      fs.writeFileSync(destPath, source, 'utf-8')
+      const extracted = extractJsxTitleAndFeatures(source, parsed.name)
+      loadOrCreateSidecar(destPath, {
+        title: extracted.title,
+        autoFeatures: extracted.autoFeatures
+      })
+      imported.push({
+        absPath: destPath,
+        relPath: path.relative(vaultRoot, destPath).replace(/\\/g, '/'),
+        kind: 'jsx'
       })
     } else if (lowerExt === '.md') {
       const safeBase = sanitizeFilename(parsed.name)

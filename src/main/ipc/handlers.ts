@@ -1,9 +1,13 @@
 import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import path from 'node:path'
 import type {
   DocMetaUpdate,
+  ExportResult,
   ImportHtmlPayload,
   NetworkMode
 } from '../../shared/types'
+import { exportOfflineZip, exportStandaloneHtml } from '../vault/exporter'
+import { sanitizeFilename } from '../vault/importer'
 import type { VaultManager } from '../vault/vaultManager'
 
 export function registerIpcHandlers(options: {
@@ -46,7 +50,7 @@ export function registerIpcHandlers(options: {
       title: '导入 HTML / Markdown 文件到 Vault',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'HTML & Markdown', extensions: ['html', 'htm', 'md'] },
+        { name: 'HTML, React JSX/TSX & Markdown', extensions: ['html', 'htm', 'jsx', 'tsx', 'md'] },
         { name: 'All Files', extensions: ['*'] }
       ]
     })
@@ -112,5 +116,69 @@ export function registerIpcHandlers(options: {
     const rec = vaultManager.resolveDoc(docId)
     if (!rec) return
     await shell.openPath(rec.absPath)
+  })
+
+  ipcMain.handle('doc:exportHtmlDialog', async (_event, docId: string): Promise<ExportResult> => {
+    const rec = vaultManager.resolveDoc(docId)
+    const vaultRoot = vaultManager.getVaultRoot()
+    const detail = vaultManager.getDocDetail(docId)
+    if (!rec || !vaultRoot || !detail || rec.kind === 'markdown') {
+      return { canceled: true }
+    }
+    const win = getMainWindow()
+    const defaultName = `${sanitizeFilename(detail.doc.title)}.standalone.html`
+    const res = await dialog.showSaveDialog(win ?? undefined!, {
+      title: '导出自包含单文件 HTML',
+      defaultPath: path.join(vaultRoot, defaultName),
+      filters: [{ name: 'HTML Document', extensions: ['html'] }]
+    })
+    if (res.canceled || !res.filePath) {
+      return { canceled: true }
+    }
+    return exportStandaloneHtml({
+      vaultRoot,
+      absPath: rec.absPath,
+      kind: rec.kind,
+      title: detail.doc.title,
+      sidecar: detail.sidecar,
+      noteContent: detail.noteContent,
+      outputPath: res.filePath
+    })
+  })
+
+  ipcMain.handle('doc:exportZipDialog', async (_event, docId: string): Promise<ExportResult> => {
+    const rec = vaultManager.resolveDoc(docId)
+    const vaultRoot = vaultManager.getVaultRoot()
+    const detail = vaultManager.getDocDetail(docId)
+    if (!rec || !vaultRoot || !detail || rec.kind === 'markdown') {
+      return { canceled: true }
+    }
+    const win = getMainWindow()
+    const defaultName = `${sanitizeFilename(detail.doc.title)}.mica-archive.zip`
+    const res = await dialog.showSaveDialog(win ?? undefined!, {
+      title: '导出完整离线归档包 (.zip)',
+      defaultPath: path.join(vaultRoot, defaultName),
+      filters: [{ name: 'ZIP Archive', extensions: ['zip'] }]
+    })
+    if (res.canceled || !res.filePath) {
+      return { canceled: true }
+    }
+    return exportOfflineZip({
+      vaultRoot,
+      absPath: rec.absPath,
+      kind: rec.kind,
+      title: detail.doc.title,
+      sidecar: detail.sidecar,
+      noteContent: detail.noteContent,
+      outputPath: res.filePath
+    })
+  })
+
+  ipcMain.handle('workspace:loadLayout', () => {
+    return vaultManager.loadWorkspaceLayout()
+  })
+
+  ipcMain.handle('workspace:saveLayout', (_event, layout: unknown) => {
+    vaultManager.saveWorkspaceLayout(layout)
   })
 }

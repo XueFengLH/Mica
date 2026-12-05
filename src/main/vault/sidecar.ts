@@ -30,6 +30,15 @@ export function isHtmlFile(filePath: string): boolean {
   return lower.endsWith('.html') || lower.endsWith('.htm')
 }
 
+export function isJsxFile(filePath: string): boolean {
+  const lower = filePath.toLowerCase()
+  return lower.endsWith('.jsx') || lower.endsWith('.tsx')
+}
+
+export function isArtifactFile(filePath: string): boolean {
+  return isHtmlFile(filePath) || isJsxFile(filePath)
+}
+
 export function atomicWriteFileSync(targetPath: string, data: string | Buffer): void {
   const dir = path.dirname(targetPath)
   fs.mkdirSync(dir, { recursive: true })
@@ -186,9 +195,9 @@ function walkSidecarFiles(dir: string, out: string[]): void {
   }
 }
 
-function findCorrespondingHtml(sidecarPath: string): string | null {
+function findCorrespondingArtifact(sidecarPath: string): string | null {
   const base = sidecarPath.slice(0, -'.mica.json'.length)
-  for (const ext of ['.html', '.htm', '.HTML', '.HTM']) {
+  for (const ext of ['.html', '.htm', '.jsx', '.tsx', '.HTML', '.HTM', '.JSX', '.TSX']) {
     const candidate = `${base}${ext}`
     if (fs.existsSync(candidate)) {
       return candidate
@@ -198,9 +207,9 @@ function findCorrespondingHtml(sidecarPath: string): string | null {
 }
 
 /**
- * Self-healing reconciliation: when a user renames or moves an .html file in
+ * Self-healing reconciliation: when a user renames or moves an .html/.jsx/.tsx file in
  * OS file explorer, locate any orphaned .mica.json with matching sha256 and
- * migrate both the sidecar and .note.md to follow the new .html path.
+ * migrate both the sidecar and .note.md to follow the new artifact path.
  */
 export function reconcileRenamedHtml(
   vaultRoot: string,
@@ -216,7 +225,7 @@ export function reconcileRenamedHtml(
   walkSidecarFiles(vaultRoot, allSidecars)
 
   for (const orphanSidecarPath of allSidecars) {
-    if (findCorrespondingHtml(orphanSidecarPath)) continue
+    if (findCorrespondingArtifact(orphanSidecarPath)) continue
     try {
       const raw = fs.readFileSync(orphanSidecarPath, 'utf-8')
       const parsed = JSON.parse(raw) as MicaSidecar

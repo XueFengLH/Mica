@@ -4,8 +4,9 @@
   "description": "Mica (云母) — Local-first interactive HTML knowledge vault for AI-generated artifacts",
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
-    "build": "electron-vite build",
+    "build:vendor": "node scripts/build-jsx-vendor.mjs",
+    "dev": "npm run build:vendor && electron-vite dev",
+    "build": "npm run build:vendor && electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run"
@@ -18,11 +19,14 @@
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.36.5",
     "chokidar": "^4.0.3",
+    "dockview-react": "^8.11.1",
+    "fflate": "^0.8.3",
     "lucide-react": "^0.475.0",
     "node-sqlite3-wasm": "^0.8.40",
     "parse5": "^7.2.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "sucrase": "^3.35.1",
     "zustand": "^5.0.3"
   },
   "devDependencies": {

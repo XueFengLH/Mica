@@ -1,8 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { net, protocol, session } from 'electron'
+import { app, net, protocol, session } from 'electron'
 import type { VaultManager } from '../vault/vaultManager'
 import { buildBridgeScript, injectBridgeIntoHtml } from './bridgeScript'
+import {
+  buildImportMap,
+  buildJsxSandboxHtml,
+  collectImportSpecifiers,
+  transpileJsxArtifact
+} from './jsxRuntime'
 
 const MIME_BY_EXT: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -21,6 +27,20 @@ const MIME_BY_EXT: Record<string, string> = {
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
   '.pdf': 'application/pdf'
+}
+
+function resolveJsxVendorDir(): string | null {
+  const candidates = [
+    path.join(app.getAppPath(), 'resources', 'jsx-vendor'),
+    path.join(process.cwd(), 'resources', 'jsx-vendor'),
+    path.join(process.resourcesPath ?? '', 'jsx-vendor')
+  ]
+  for (const dir of candidates) {
+    if (dir && fs.existsSync(dir)) {
+      return dir
+    }
+  }
+  return null
 }
 
 export function registerMicaPrivilegedSchemes(): void {
@@ -57,18 +77,63 @@ export function registerMicaProtocolHandlers(vaultManager: VaultManager): void {
       const record = vaultManager.resolveDoc(docId)
       const vaultRoot = vaultManager.getVaultRoot()
 
-      if (!record || !vaultRoot || record.kind !== 'html') {
+      if (!record || !vaultRoot || record.kind === 'markdown') {
         return new Response('Document not found', { status: 404 })
       }
 
       const rawPath = decodeURIComponent(url.pathname || '/')
+
+      // Serve local ESM vendor bundles for React JSX/TSX artifacts
+      if (rawPath.startsWith('/__mica_vendor/')) {
+        const vendorDir = resolveJsxVendorDir()
+        const fileName = path.basename(rawPath)
+        if (!vendorDir || !fileName.endsWith('.mjs')) {
+          return new Response('Vendor bundle not found', { status: 404 })
+        }
+        const target = path.resolve(vendorDir, fileName)
+        if (!target.startsWith(path.resolve(vendorDir) + path.sep) || !fs.existsSync(target)) {
+          return new Response('Vendor bundle missing', { status: 404 })
+        }
+        return new Response(fs.readFileSync(target), {
+          status: 200,
+          headers: {
+            'content-type': 'application/javascript; charset=utf-8',
+            'cache-control': 'no-store'
+          }
+        })
+      }
+
+      // Transpile JSX/TSX entrypoint on demand without modifying original file
+      if (rawPath === '/__mica_entry.mjs' && record.kind === 'jsx') {
+        if (!fs.existsSync(record.absPath)) {
+          return new Response('Source JSX missing', { status: 404 })
+        }
+        const source = fs.readFileSync(record.absPath, 'utf-8')
+        const transpiled = transpileJsxArtifact(source, path.basename(record.absPath))
+        if (transpiled.error) {
+          return new Response(`throw new Error(${JSON.stringify(transpiled.error)});`, {
+            status: 200,
+            headers: {
+              'content-type': 'application/javascript; charset=utf-8',
+              'cache-control': 'no-store'
+            }
+          })
+        }
+        return new Response(transpiled.code, {
+          status: 200,
+          headers: {
+            'content-type': 'application/javascript; charset=utf-8',
+            'cache-control': 'no-store'
+          }
+        })
+      }
+
       const isEntryHtml = rawPath === '/' || rawPath === '/index.html' || rawPath === ''
 
       if (isEntryHtml) {
         if (!fs.existsSync(record.absPath)) {
-          return new Response('Source HTML missing', { status: 404 })
+          return new Response('Source artifact missing', { status: 404 })
         }
-        const rawHtml = fs.readFileSync(record.absPath, 'utf-8')
         const token = url.searchParams.get('token') ?? ''
         const detail = vaultManager.getDocDetail(docId)
         const bridgeTag = buildBridgeScript({
@@ -77,6 +142,27 @@ export function registerMicaProtocolHandlers(vaultManager: VaultManager): void {
           initialState: detail?.sidecar?.state ?? {},
           darkMode: detail?.sidecar?.darkMode ?? 'original'
         })
+
+        if (record.kind === 'jsx') {
+          const source = fs.readFileSync(record.absPath, 'utf-8')
+          const transpiled = transpileJsxArtifact(source, path.basename(record.absPath))
+          const importMap = buildImportMap(collectImportSpecifiers(source))
+          const html = buildJsxSandboxHtml({
+            title: record.summary.title,
+            importMap,
+            transpileError: transpiled.error,
+            bridgeScriptTag: bridgeTag
+          })
+          return new Response(html, {
+            status: 200,
+            headers: {
+              'content-type': 'text/html; charset=utf-8',
+              'cache-control': 'no-store'
+            }
+          })
+        }
+
+        const rawHtml = fs.readFileSync(record.absPath, 'utf-8')
         const injected = injectBridgeIntoHtml(rawHtml, bridgeTag)
         return new Response(injected, {
           status: 200,
@@ -87,7 +173,7 @@ export function registerMicaProtocolHandlers(vaultManager: VaultManager): void {
         })
       }
 
-      // Relative local assets next to the HTML file, confined strictly inside vaultRoot
+      // Relative local assets next to the artifact file, confined strictly inside vaultRoot
       const docDir = path.dirname(record.absPath)
       const cleanSubpath = rawPath.replace(/^\/+/, '')
       const resolvedTarget = path.resolve(docDir, cleanSubpath)

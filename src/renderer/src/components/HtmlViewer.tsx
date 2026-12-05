@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Archive,
+  Atom,
+  Download,
   ExternalLink,
+  FileCode2,
   ListTree,
   Moon,
   RefreshCw,
@@ -31,6 +35,8 @@ interface HtmlViewerProps {
   onUpdateDarkMode: (mode: DarkModePreference) => void
   onUpdateTags: (tags: string[]) => void
   onHeadingsChange: (headings: HeadingItem[]) => void
+  onExportHtml: () => void
+  onExportZip: () => void
   scrollTargetRef: React.MutableRefObject<((index: number) => void) | null>
 }
 
@@ -60,6 +66,8 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   onUpdateDarkMode,
   onUpdateTags,
   onHeadingsChange,
+  onExportHtml,
+  onExportZip,
   scrollTargetRef
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
@@ -67,12 +75,12 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0)
   const [showNetworkPopover, setShowNetworkPopover] = useState(false)
   const [showTagEditor, setShowTagEditor] = useState(false)
+  const [showExportMenu, setShowExportMenu] = useState(false)
   const [tagDraft, setTagDraft] = useState('')
 
   const doc = detail.doc
   const darkMode = detail.sidecar?.darkMode ?? doc.darkMode ?? 'original'
 
-  // Stable bridge token per iframe mount/reload
   const bridgeToken = useMemo(() => {
     return `${doc.docId}-${reloadNonce}-${Math.random().toString(36).slice(2, 10)}`
   }, [doc.docId, reloadNonce])
@@ -152,18 +160,27 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-zinc-950">
       {/* Document Toolbar */}
-      <div className="relative flex flex-wrap items-center gap-2 border-b border-zinc-800 bg-zinc-950 px-3 py-2">
+      <div className="relative flex flex-wrap items-center gap-1.5 border-b border-zinc-800 bg-zinc-950 px-3 py-2">
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate text-sm font-semibold text-zinc-100">{doc.title}</h1>
-            {doc.autoFeatures.map((feat) => (
-              <span
-                key={feat}
-                className="hidden rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-amber-300/90 sm:inline-block"
-              >
-                {feat}
+          <div className="flex items-center gap-1.5">
+            {doc.kind === 'jsx' && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
+                <Atom className="h-3 w-3" />
+                React
               </span>
-            ))}
+            )}
+            <h1 className="truncate text-sm font-semibold text-zinc-100">{doc.title}</h1>
+            {doc.autoFeatures
+              .filter((f) => f !== 'React组件')
+              .slice(0, 3)
+              .map((feat) => (
+                <span
+                  key={feat}
+                  className="hidden rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-amber-300/90 xl:inline-block"
+                >
+                  {feat}
+                </span>
+              ))}
           </div>
           <div className="flex items-center gap-2 text-[11px] text-zinc-500">
             <span className="truncate">{doc.relPath}</span>
@@ -209,8 +226,12 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
         <div className="relative">
           <button
             type="button"
-            onClick={() => setShowNetworkPopover((v) => !v)}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition ${
+            onClick={() => {
+              setShowNetworkPopover((v) => !v)
+              setShowExportMenu(false)
+              setShowTagEditor(false)
+            }}
+            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition ${
               networkMode === 'strict-offline'
                 ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                 : networkMode === 'allowlist'
@@ -226,10 +247,10 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
             ) : (
               <Wifi className="h-3.5 w-3.5 text-amber-400" />
             )}
-            <span>{NETWORK_MODE_LABELS[networkMode]}</span>
+            <span className="hidden sm:inline">{NETWORK_MODE_LABELS[networkMode]}</span>
             <span className="rounded bg-black/30 px-1 text-[10px]">
-              命中 {networkStats.cachedHits} · 固化 {networkStats.fetchedAndCached}
-              {networkStats.blocked > 0 ? ` · 拦截 ${networkStats.blocked}` : ''}
+              {networkStats.cachedHits}/{networkStats.fetchedAndCached}
+              {networkStats.blocked > 0 ? ` · 拦截${networkStats.blocked}` : ''}
             </span>
           </button>
 
@@ -241,9 +262,7 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
                   <button
                     key={mode}
                     type="button"
-                    onClick={() => {
-                      onSetNetworkMode(mode)
-                    }}
+                    onClick={() => onSetNetworkMode(mode)}
                     className={`rounded-md py-1 text-[11px] transition ${
                       networkMode === mode
                         ? 'bg-amber-500 font-semibold text-zinc-950'
@@ -255,8 +274,8 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
                 ))}
               </div>
               <div className="mt-2.5 text-[11px] text-zinc-400">
-                最近外部资源事件（命中 {networkStats.cachedHits} / 新缓存{' '}
-                {networkStats.fetchedAndCached} / 拦截 {networkStats.blocked}）：
+                缓存命中 {networkStats.cachedHits} · 新缓存 {networkStats.fetchedAndCached} · 拦截{' '}
+                {networkStats.blocked}
               </div>
               <div className="mt-1.5 max-h-40 space-y-1 overflow-y-auto">
                 {networkStats.recentEvents.length === 0 ? (
@@ -296,12 +315,14 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
             onClick={() => {
               setTagDraft(doc.tags.join(', '))
               setShowTagEditor((v) => !v)
+              setShowNetworkPopover(false)
+              setShowExportMenu(false)
             }}
             className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
             title="编辑标签"
           >
             <Tag className="h-3.5 w-3.5 text-zinc-400" />
-            <span>{doc.tags.length > 0 ? `${doc.tags.length} 标签` : '标签'}</span>
+            <span>{doc.tags.length > 0 ? `${doc.tags.length}` : '标签'}</span>
           </button>
 
           {showTagEditor && (
@@ -339,6 +360,56 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
           )}
         </div>
 
+        {/* Export Menu */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setShowExportMenu((v) => !v)
+              setShowNetworkPopover(false)
+              setShowTagEditor(false)
+            }}
+            className="flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+            title="分级离线导出"
+          >
+            <Download className="h-3.5 w-3.5 text-amber-400" />
+            <span className="hidden md:inline">导出</span>
+          </button>
+
+          {showExportMenu && (
+            <div className="absolute right-0 z-30 mt-2 w-56 rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-2xl">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExportMenu(false)
+                  onExportHtml()
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+              >
+                <FileCode2 className="h-3.5 w-3.5 text-amber-400" />
+                <div>
+                  <div className="font-medium">自包含单文件 (.html)</div>
+                  <div className="text-[10px] text-zinc-400">内联已缓存脚本/样式/图片</div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExportMenu(false)
+                  onExportZip()
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+              >
+                <Archive className="h-3.5 w-3.5 text-sky-400" />
+                <div>
+                  <div className="font-medium">完整离线归档 (.zip)</div>
+                  <div className="text-[10px] text-zinc-400">含原件、Sidecar、笔记与资产</div>
+                </div>
+              </button>
+            </div>
+          )}
+        </div>
+
         {/* Panel Toggles & Actions */}
         <button
           type="button"
@@ -364,7 +435,7 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
           title="切换伴随笔记分屏"
         >
           <StickyNote className="h-3.5 w-3.5" />
-          <span className="hidden md:inline">伴随笔记</span>
+          <span className="hidden lg:inline">笔记</span>
         </button>
 
         <button
@@ -380,13 +451,13 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
           type="button"
           onClick={() => window.mica.openExternalInBrowser(doc.docId)}
           className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-          title="在系统默认浏览器中打开原始 HTML 文件"
+          title="在系统默认应用中打开原始文件"
         >
           <ExternalLink className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      {/* Sandboxed HTML Iframe */}
+      {/* Sandboxed HTML / JSX Iframe */}
       <div className="relative min-h-0 flex-1 bg-white">
         <iframe
           key={`${doc.docId}-${reloadNonce}`}

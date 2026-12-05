@@ -31,6 +31,32 @@
   }
 }
 
+/* Prevent embedded sandboxes from swallowing Dockview tab drag or sash resize pointer events */
+body.mica-resizing iframe {
+  pointer-events: none !important;
+}
+
+/* Dockview theme tuning for Mica zinc-950 + amber accent */
+.dockview-theme-dark {
+  --dv-background-color: #09090b;
+  --dv-paneview-header-border-color: #27272a;
+  --dv-tabs-and-actions-container-background-color: #09090b;
+  --dv-tabs-and-actions-container-height: 36px;
+  --dv-activegroup-visiblepanel-tab-background-color: #18181b;
+  --dv-activegroup-hiddenpanel-tab-background-color: #09090b;
+  --dv-inactivegroup-visiblepanel-tab-background-color: #121215;
+  --dv-inactivegroup-hiddenpanel-tab-background-color: #09090b;
+  --dv-tab-divider-color: #27272a;
+  --dv-activegroup-visiblepanel-tab-color: #fde68a;
+  --dv-activegroup-hiddenpanel-tab-color: #a1a1aa;
+  --dv-inactivegroup-visiblepanel-tab-color: #d4d4d8;
+  --dv-inactivegroup-hiddenpanel-tab-color: #71717a;
+  --dv-separator-border: #27272a;
+  --dv-active-sash-color: #f59e0b;
+  --dv-drag-over-background-color: rgba(245, 158, 11, 0.14);
+  --dv-drag-over-border-color: rgba(245, 158, 11, 0.6);
+}
+
 /* CodeMirror 6 container sizing */
 .cm-editor {
   height: 100%;

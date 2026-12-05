@@ -68,19 +68,32 @@ describe('importer', () => {
     expect(first.docId).not.toBe(second.docId)
   })
 
-  it('imports external .html and .md files into vault', () => {
+  it('imports external .html, .tsx, and .md files into vault and auto-detects TSX paste', () => {
     const srcDir = makeTempDir('mica-import-src-')
     const vault = makeTempDir('mica-import-dest-')
     const srcHtml = path.join(srcDir, 'external.html')
+    const srcTsx = path.join(srcDir, 'widget.tsx')
     const srcMd = path.join(srcDir, 'notes.md')
 
     fs.writeFileSync(srcHtml, '<html><head><title>External Page</title></head><body>Body</body></html>')
+    fs.writeFileSync(
+      srcTsx,
+      `// @title 交互组件\nimport React, { useState } from 'react';\nexport default function Widget() { const [v] = useState(1); return <div>{v}</div>; }`
+    )
     fs.writeFileSync(srcMd, '# Markdown Note\n\n[[External Page]]')
 
-    const imported = importFilesFromPaths(vault, [srcHtml, srcMd])
-    expect(imported).toHaveLength(2)
+    const imported = importFilesFromPaths(vault, [srcHtml, srcTsx, srcMd])
+    expect(imported).toHaveLength(3)
     expect(fs.existsSync(path.join(vault, 'external.html'))).toBe(true)
     expect(fs.existsSync(path.join(vault, 'external.mica.json'))).toBe(true)
+    expect(fs.existsSync(path.join(vault, 'widget.tsx'))).toBe(true)
+    expect(fs.existsSync(path.join(vault, 'widget.mica.json'))).toBe(true)
     expect(fs.existsSync(path.join(vault, 'notes.md'))).toBe(true)
+
+    const pastedTsx = importHtmlSource(vault, {
+      html: `import { useState } from 'react';\nexport default function QuickPlot() { const [x] = useState(0); return <button>{x}</button>; }`
+    })
+    expect(pastedTsx.kind).toBe('jsx')
+    expect(pastedTsx.relPath).toBe('QuickPlot.tsx')
   })
 })

@@ -1,34 +1,45 @@
 import { create } from 'zustand'
 import type {
-  DocDetailResponse,
   DocMetaUpdate,
   DocNetworkStats,
-  HeadingItem,
   ImportHtmlPayload,
   NetworkMode,
   VaultDocSummary,
   VaultSnapshot
 } from '../../../shared/types'
 
+export interface OpenDocOptions {
+  splitRight?: boolean
+}
+
+interface WorkspaceBridge {
+  openDoc: (doc: VaultDocSummary, options?: OpenDocOptions) => void
+  openGallery: (options?: OpenDocOptions) => void
+  closeActivePanel: () => void
+  resetWorkspaceForVault: (snapshot: VaultSnapshot) => void
+}
+
 interface VaultStoreState {
   snapshot: VaultSnapshot | null
   activeDocId: string | null
-  activeDocDetail: DocDetailResponse | null
-  viewMode: 'reader' | 'gallery'
-  selectedTag: string | null
-  showOutline: boolean
-  showNotePane: boolean
+  selectedTags: string[]
+  sidebarVisible: boolean
   showSearchModal: boolean
   showPasteModal: boolean
-  headings: HeadingItem[]
   networkStats: DocNetworkStats
   isLoading: boolean
   errorMessage: string | null
+  infoMessage: string | null
+  workspaceBridge: WorkspaceBridge | null
 
+  registerWorkspaceBridge: (bridge: WorkspaceBridge | null) => void
   init: () => Promise<void>
-  refreshSnapshot: (snapshot: VaultSnapshot) => Promise<void>
-  openDoc: (docId: string) => Promise<void>
-  openDocByTarget: (target: string) => Promise<void>
+  refreshSnapshot: (snapshot: VaultSnapshot) => void
+  setActiveDocId: (docId: string | null) => void
+  openDoc: (docId: string, options?: OpenDocOptions) => void
+  openDocByTarget: (target: string, options?: OpenDocOptions) => void
+  openGallery: (options?: OpenDocOptions) => void
+  closeActivePanel: () => void
   selectVaultDialog: () => Promise<void>
   importFilesDialog: () => Promise<void>
   importFilePaths: (paths: string[]) => Promise<void>
@@ -37,35 +48,27 @@ interface VaultStoreState {
   saveNote: (docId: string, content: string) => Promise<void>
   setNetworkMode: (mode: NetworkMode) => Promise<void>
   setNetworkStats: (stats: DocNetworkStats) => void
-  setViewMode: (mode: 'reader' | 'gallery') => void
-  setSelectedTag: (tag: string | null) => void
-  setShowOutline: (show: boolean) => void
-  setShowNotePane: (show: boolean) => void
+  toggleTagFilter: (tag: string) => void
+  clearTagFilters: () => void
+  setSidebarVisible: (visible: boolean) => void
   setShowSearchModal: (show: boolean) => void
   setShowPasteModal: (show: boolean) => void
-  setHeadings: (headings: HeadingItem[]) => void
+  setInfoMessage: (msg: string | null) => void
+  setErrorMessage: (msg: string | null) => void
   clearError: () => void
 }
 
-function findBestFirstDoc(docs: VaultDocSummary[]): VaultDocSummary | undefined {
-  return docs.find((d) => d.kind === 'html') ?? docs[0]
-}
-
 function stripExt(name: string): string {
-  return name.replace(/\.(html?|md)$/i, '')
+  return name.replace(/\.(html?|jsx|tsx|md)$/i, '')
 }
 
 export const useVaultStore = create<VaultStoreState>((set, get) => ({
   snapshot: null,
   activeDocId: null,
-  activeDocDetail: null,
-  viewMode: 'reader',
-  selectedTag: null,
-  showOutline: true,
-  showNotePane: true,
+  selectedTags: [],
+  sidebarVisible: true,
   showSearchModal: false,
   showPasteModal: false,
-  headings: [],
   networkStats: {
     cachedHits: 0,
     fetchedAndCached: 0,
@@ -74,6 +77,10 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   },
   isLoading: true,
   errorMessage: null,
+  infoMessage: null,
+  workspaceBridge: null,
+
+  registerWorkspaceBridge: (workspaceBridge) => set({ workspaceBridge }),
 
   init: async () => {
     set({ isLoading: true, errorMessage: null })
@@ -83,10 +90,6 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
         window.mica.getNetworkStats()
       ])
       set({ snapshot, networkStats: stats, isLoading: false })
-      const firstDoc = findBestFirstDoc(snapshot.docs)
-      if (firstDoc) {
-        await get().openDoc(firstDoc.docId)
-      }
     } catch (err) {
       set({
         isLoading: false,
@@ -95,34 +98,20 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
     }
   },
 
-  refreshSnapshot: async (snapshot) => {
-    const { activeDocId } = get()
+  refreshSnapshot: (snapshot) => {
     set({ snapshot })
-    if (activeDocId) {
-      const stillExists = snapshot.docs.some((d) => d.docId === activeDocId)
-      if (stillExists) {
-        const detail = await window.mica.getDocDetail(activeDocId)
-        set({ activeDocDetail: detail })
-      } else {
-        const nextDoc = findBestFirstDoc(snapshot.docs)
-        if (nextDoc) {
-          await get().openDoc(nextDoc.docId)
-        } else {
-          set({ activeDocId: null, activeDocDetail: null, headings: [] })
-        }
-      }
-    }
   },
 
-  openDoc: async (docId) => {
-    set({ activeDocId: docId, viewMode: 'reader', headings: [] })
-    const detail = await window.mica.getDocDetail(docId)
-    if (get().activeDocId === docId) {
-      set({ activeDocDetail: detail })
-    }
+  setActiveDocId: (activeDocId) => set({ activeDocId }),
+
+  openDoc: (docId, options) => {
+    const doc = get().snapshot?.docs.find((d) => d.docId === docId)
+    if (!doc) return
+    set({ activeDocId: doc.docId })
+    get().workspaceBridge?.openDoc(doc, options)
   },
 
-  openDocByTarget: async (rawTarget) => {
+  openDocByTarget: (rawTarget, options) => {
     const docs = get().snapshot?.docs ?? []
     const cleanTarget = rawTarget.split('#')[0].split('|')[0].trim()
     if (!cleanTarget) return
@@ -140,20 +129,25 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
     })
 
     if (match) {
-      await get().openDoc(match.docId)
+      get().openDoc(match.docId, options)
     } else {
       set({ errorMessage: `未找到双链目标文档: [[${cleanTarget}]]` })
     }
   },
 
+  openGallery: (options) => {
+    get().workspaceBridge?.openGallery(options)
+  },
+
+  closeActivePanel: () => {
+    get().workspaceBridge?.closeActivePanel()
+  },
+
   selectVaultDialog: async () => {
     const snapshot = await window.mica.selectVaultDialog()
     if (!snapshot) return
-    set({ snapshot, selectedTag: null, activeDocId: null, activeDocDetail: null, headings: [] })
-    const firstDoc = findBestFirstDoc(snapshot.docs)
-    if (firstDoc) {
-      await get().openDoc(firstDoc.docId)
-    }
+    set({ snapshot, selectedTags: [], activeDocId: null })
+    get().workspaceBridge?.resetWorkspaceForVault(snapshot)
   },
 
   importFilesDialog: async () => {
@@ -170,22 +164,15 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   importHtmlSource: async (payload) => {
     const { docId, snapshot } = await window.mica.importHtmlSource(payload)
     set({ snapshot, showPasteModal: false })
-    await get().openDoc(docId)
+    get().openDoc(docId)
   },
 
   updateDocMeta: async (docId, patch) => {
-    const updated = await window.mica.updateDocMeta(docId, patch)
-    if (updated && get().activeDocId === docId) {
-      set({ activeDocDetail: updated })
-    }
+    await window.mica.updateDocMeta(docId, patch)
   },
 
   saveNote: async (docId, content) => {
     await window.mica.writeNote(docId, content)
-    const detail = await window.mica.getDocDetail(docId)
-    if (get().activeDocId === docId && detail) {
-      set({ activeDocDetail: detail })
-    }
   },
 
   setNetworkMode: async (mode) => {
@@ -196,13 +183,22 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
     }
   },
 
-  setNetworkStats: (stats) => set({ networkStats: stats }),
-  setViewMode: (viewMode) => set({ viewMode }),
-  setSelectedTag: (selectedTag) => set({ selectedTag }),
-  setShowOutline: (showOutline) => set({ showOutline }),
-  setShowNotePane: (showNotePane) => set({ showNotePane }),
+  setNetworkStats: (networkStats) => set({ networkStats }),
+
+  toggleTagFilter: (tag) => {
+    const current = get().selectedTags
+    if (current.includes(tag)) {
+      set({ selectedTags: current.filter((t) => t !== tag) })
+    } else {
+      set({ selectedTags: [...current, tag] })
+    }
+  },
+
+  clearTagFilters: () => set({ selectedTags: [] }),
+  setSidebarVisible: (sidebarVisible) => set({ sidebarVisible }),
   setShowSearchModal: (showSearchModal) => set({ showSearchModal }),
   setShowPasteModal: (showPasteModal) => set({ showPasteModal }),
-  setHeadings: (headings) => set({ headings }),
+  setInfoMessage: (infoMessage) => set({ infoMessage }),
+  setErrorMessage: (errorMessage) => set({ errorMessage }),
   clearError: () => set({ errorMessage: null })
 }))

@@ -2,7 +2,7 @@ export type NetworkMode = 'online-cache' | 'strict-offline' | 'allowlist'
 
 export type DarkModePreference = 'original' | 'dim' | 'smart-dark'
 
-export type DocKind = 'html' | 'markdown'
+export type DocKind = 'html' | 'jsx' | 'markdown'
 
 export interface TextQuoteSelector {
   type: 'TextQuoteSelector'
@@ -128,6 +128,15 @@ export interface ImportHtmlPayload {
   prompt?: string
   sourceModel?: string
   tags?: string[]
+  format?: 'html' | 'jsx' | 'tsx'
+}
+
+export interface ExportResult {
+  canceled?: boolean
+  outputPath?: string
+  inlinedCount?: number
+  unresolvedUrls?: string[]
+  fileCount?: number
 }
 
 export interface DocDetailResponse {

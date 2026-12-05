@@ -8,3 +8,4 @@ release/
 .DS_Store
 Thumbs.db
 **/.mica/cache/
+resources/jsx-vendor/
