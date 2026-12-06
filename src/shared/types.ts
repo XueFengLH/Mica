@@ -146,3 +146,18 @@ export interface DocDetailResponse {
   noteContent: string
   backlinks: BacklinkItem[]
 }
+
+export interface DocVersionItem {
+  version: number
+  filename: string
+  sha256: string
+  createdAt: string
+  note?: string
+  byteLen: number
+}
+
+export interface CacheStats {
+  urlCount: number
+  fileCount: number
+  totalBytes: number
+}

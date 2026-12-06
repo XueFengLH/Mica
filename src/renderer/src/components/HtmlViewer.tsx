@@ -3,28 +3,34 @@ import {
   Archive,
   Atom,
   BookmarkPlus,
+  Camera,
   Code2,
   ExternalLink,
   FileCode2,
   Highlighter,
+  History,
   ListTree,
   MessageSquarePlus,
   MoreHorizontal,
   RefreshCw,
   ShieldCheck,
   StickyNote,
+  Trash2,
   Wifi,
   WifiOff
 } from 'lucide-react'
 import type {
   AnnotationItem,
+  CacheStats,
   DarkModePreference,
   DocDetailResponse,
+  DocMetaUpdate,
   DocNetworkStats,
   HeadingItem,
   NetworkMode,
   TextQuoteSelector
 } from '../../../shared/types'
+import { useVaultStore } from '../store/useVaultStore'
 import { ANNOTATION_COLORS, type AnnotationColor } from './AnnotationsPanel'
 
 interface HtmlViewerProps {
@@ -36,15 +42,18 @@ interface HtmlViewerProps {
   showNotePane: boolean
   showAnnotations: boolean
   showSourcePane: boolean
+  showVersions: boolean
   annotations: AnnotationItem[]
   reloadTrigger?: number
   onToggleOutline: () => void
   onToggleNotePane: () => void
   onToggleAnnotations: () => void
   onToggleSourcePane: () => void
+  onToggleVersions: () => void
   onSetNetworkMode: (mode: NetworkMode) => void
   onUpdateDarkMode: (mode: DarkModePreference) => void
   onUpdateTags: (tags: string[]) => void
+  onUpdateMeta: (patch: DocMetaUpdate) => void
   onHeadingsChange: (headings: HeadingItem[]) => void
   onCreateHighlight: (
     selector: TextQuoteSelector,
@@ -72,6 +81,12 @@ const NETWORK_MODE_LABELS: Record<NetworkMode, string> = {
   allowlist: '仅白名单'
 }
 
+function formatCacheSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
 export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   detail,
   serverPort,
@@ -81,15 +96,18 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   showNotePane,
   showAnnotations,
   showSourcePane,
+  showVersions,
   annotations,
   reloadTrigger = 0,
   onToggleOutline,
   onToggleNotePane,
   onToggleAnnotations,
   onToggleSourcePane,
+  onToggleVersions,
   onSetNetworkMode,
   onUpdateDarkMode,
   onUpdateTags,
+  onUpdateMeta,
   onHeadingsChange,
   onCreateHighlight,
   onExcerptQuote,
@@ -102,12 +120,20 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   const viewerBoxRef = useRef<HTMLDivElement | null>(null)
   const networkRef = useRef<HTMLDivElement | null>(null)
   const moreRef = useRef<HTMLDivElement | null>(null)
+  const thumbTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const pendingSearchHighlight = useVaultStore((s) => s.pendingSearchHighlight)
+  const setPendingSearchHighlight = useVaultStore((s) => s.setPendingSearchHighlight)
+  const setInfoMessage = useVaultStore((s) => s.setInfoMessage)
 
   const [zoom, setZoom] = useState<number>(100)
   const [reloadNonce, setReloadNonce] = useState(0)
   const [showNetworkPopover, setShowNetworkPopover] = useState(false)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [tagDraft, setTagDraft] = useState('')
+  const [promptDraft, setPromptDraft] = useState('')
+  const [modelDraft, setModelDraft] = useState('')
+  const [cacheStats, setCacheStats] = useState<CacheStats | null>(null)
   const [selectionState, setSelectionState] = useState<{
     selector: TextQuoteSelector
     left: number
@@ -119,7 +145,14 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
 
   useEffect(() => {
     setTagDraft(doc.tags.join(', '))
-  }, [doc.docId, doc.tags])
+    setPromptDraft(doc.prompt ?? '')
+    setModelDraft(doc.sourceModel ?? '')
+  }, [doc.docId, doc.tags, doc.prompt, doc.sourceModel])
+
+  useEffect(() => {
+    if (!showNetworkPopover) return
+    void window.mica.getCacheStats().then(setCacheStats).catch(() => {})
+  }, [showNetworkPopover])
 
   useEffect(() => {
     const onDocMouseDown = (e: MouseEvent) => {
@@ -199,6 +232,23 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   }, [annotations, doc.docId, bridgeToken])
 
   useEffect(() => {
+    if (!pendingSearchHighlight || pendingSearchHighlight.docId !== doc.docId) return
+    const query = pendingSearchHighlight.query
+    const timer = setTimeout(() => {
+      postToIframe('find-and-scroll', { query })
+      setPendingSearchHighlight(null)
+    }, 260)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSearchHighlight, doc.docId, bridgeToken])
+
+  useEffect(() => {
+    return () => {
+      if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!docOrigin) return
     const handleMessage = (event: MessageEvent) => {
       if (event.origin !== docOrigin) return
@@ -240,6 +290,8 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
         })
       } else if (data.type === 'selection-clear') {
         setSelectionState(null)
+      } else if (data.type === 'thumbnail-captured' && typeof data.payload?.dataUrl === 'string') {
+        void window.mica.saveDocThumbnail(doc.docId, data.payload.dataUrl).catch(() => {})
       }
     }
 
@@ -254,6 +306,15 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
       .map((t) => t.trim().replace(/^#/, ''))
       .filter(Boolean)
     onUpdateTags(Array.from(new Set(nextTags)))
+  }
+
+  const handleSavePromptMeta = (e: React.FormEvent) => {
+    e.preventDefault()
+    onUpdateMeta({
+      prompt: promptDraft.trim(),
+      sourceModel: modelDraft.trim()
+    })
+    setInfoMessage('已更新来源模型与 Prompt 记录')
   }
 
   return (
@@ -319,10 +380,33 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
                     </button>
                   ))}
                 </div>
-                <div className="mt-2.5 text-[11px] text-zinc-400">
-                  缓存命中 {networkStats.cachedHits} · 新缓存 {networkStats.fetchedAndCached} · 拦截{' '}
-                  {networkStats.blocked}
+                <div className="mt-2.5 flex items-center justify-between text-[11px] text-zinc-400">
+                  <span>
+                    命中 {networkStats.cachedHits} · 新存 {networkStats.fetchedAndCached} · 拦截{' '}
+                    {networkStats.blocked}
+                  </span>
                 </div>
+                {cacheStats && (
+                  <div className="mt-2 flex items-center justify-between rounded-lg bg-[#121215] px-2.5 py-1.5 text-[11px] text-zinc-300">
+                    <span>
+                      本地资产库：{cacheStats.fileCount} 文件 · {formatCacheSize(cacheStats.totalBytes)}
+                    </span>
+                    {cacheStats.fileCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const cleared = await window.mica.clearAssetCache()
+                          setCacheStats(cleared)
+                          setInfoMessage('已清空本地离线资产缓存')
+                        }}
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-rose-300 hover:bg-rose-500/15"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>清理</span>
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="mt-1.5 max-h-40 space-y-1 overflow-y-auto">
                   {networkStats.recentEvents.length === 0 ? (
                     <div className="py-2 text-[11px] text-zinc-500">当前文档无外部资源请求</div>
@@ -500,6 +584,35 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
                   </div>
                 </form>
 
+                {/* Prompt & Model Metadata */}
+                <form onSubmit={handleSavePromptMeta} className="mb-3 border-b border-white/[0.06] pb-3">
+                  <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+                    <span className="font-medium">原始 Prompt & 模型</span>
+                    <input
+                      type="text"
+                      value={modelDraft}
+                      onChange={(e) => setModelDraft(e.target.value)}
+                      placeholder="模型"
+                      className="w-20 rounded border border-white/[0.08] bg-[#121215] px-1.5 py-0.5 text-[10.5px] text-zinc-200 placeholder-zinc-600 focus:border-amber-400/60 focus:outline-none"
+                    />
+                  </div>
+                  <textarea
+                    value={promptDraft}
+                    onChange={(e) => setPromptDraft(e.target.value)}
+                    rows={2}
+                    placeholder="记录生成此交互页的 Prompt（自动进入全局搜索）..."
+                    className="w-full resize-none rounded-lg border border-white/[0.08] bg-[#121215] p-2 text-[11px] text-zinc-200 placeholder-zinc-600 focus:border-amber-400/60 focus:outline-none"
+                  />
+                  <div className="mt-1.5 flex justify-end">
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-white/[0.08] px-2.5 py-0.5 text-[11px] text-zinc-200 hover:bg-white/[0.14]"
+                    >
+                      保存元信息
+                    </button>
+                  </div>
+                </form>
+
                 {/* Auto-detected features */}
                 {doc.autoFeatures.length > 0 && (
                   <div className="mb-3 flex flex-wrap gap-1 border-b border-white/[0.06] pb-2.5">
@@ -516,6 +629,31 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
 
                 {/* Actions & Export */}
                 <div className="space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false)
+                      onToggleVersions()
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs hover:bg-white/[0.06] ${
+                      showVersions ? 'text-amber-300' : 'text-zinc-200'
+                    }`}
+                  >
+                    <History className="h-3.5 w-3.5 text-amber-400" />
+                    <span>版本迭代历史 (v1/v2)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMoreMenu(false)
+                      postToIframe('capture-thumbnail', {})
+                      setInfoMessage('已刷新画廊首屏缩略图')
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-zinc-300 hover:bg-white/[0.06]"
+                  >
+                    <Camera className="h-3.5 w-3.5 text-zinc-400" />
+                    <span>重新截取画廊缩略图</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
@@ -581,6 +719,19 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
               postToIframe('set-zoom', { zoom })
               postToIframe('set-dark-mode', { darkMode })
               postToIframe('set-annotations', { annotations })
+              if (pendingSearchHighlight && pendingSearchHighlight.docId === doc.docId) {
+                const q = pendingSearchHighlight.query
+                setTimeout(() => {
+                  postToIframe('find-and-scroll', { query: q })
+                  setPendingSearchHighlight(null)
+                }, 220)
+              }
+              if (!doc.thumbnailUrl) {
+                if (thumbTimerRef.current) clearTimeout(thumbTimerRef.current)
+                thumbTimerRef.current = setTimeout(() => {
+                  postToIframe('capture-thumbnail', {})
+                }, 900)
+              }
             }}
             className="h-full w-full border-0"
           />

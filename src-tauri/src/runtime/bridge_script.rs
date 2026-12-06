@@ -511,8 +511,170 @@ pub fn build_bridge_script(
           }}, 1400);
         }}
       }}
+    }} else if (data.type === 'find-and-scroll') {{
+      var q = data.payload && data.payload.query ? String(data.payload.query).trim() : '';
+      if (q) {{
+        var col = collectTextRuns();
+        var hitIdx = col.fullText.toLowerCase().indexOf(q.toLowerCase());
+        if (hitIdx !== -1) {{
+          var rng = createRangeFromOffsets(col.runs, hitIdx, hitIdx + q.length);
+          if (rng) {{
+            var n0 = rng.startContainer;
+            var el0 = n0 && n0.nodeType === 3 ? n0.parentElement : n0;
+            if (el0 && typeof el0.scrollIntoView === 'function') {{
+              el0.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+            }}
+            if (typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined') {{
+              CSS.highlights.set('mica-focus', new Highlight(rng));
+              if (focusTimer) clearTimeout(focusTimer);
+              focusTimer = setTimeout(function () {{
+                CSS.highlights.delete('mica-focus');
+              }}, 1800);
+            }}
+          }}
+        }}
+      }}
+    }} else if (data.type === 'capture-thumbnail') {{
+      capturePageThumbnail();
     }}
   }});
+
+  function capturePageThumbnail() {{
+    try {{
+      var W = 640;
+      var H = 400;
+      var c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      var ctx = c.getContext('2d');
+      if (!ctx) return;
+
+      var bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
+      var htmlStyle = document.documentElement ? window.getComputedStyle(document.documentElement) : null;
+      var bg = bodyStyle && bodyStyle.backgroundColor ? bodyStyle.backgroundColor : 'rgb(255, 255, 255)';
+      if (bg === 'rgba(0, 0, 0, 0)' || bg === 'transparent') {{
+        bg = htmlStyle && htmlStyle.backgroundColor && htmlStyle.backgroundColor !== 'rgba(0, 0, 0, 0)'
+          ? htmlStyle.backgroundColor
+          : '#ffffff';
+      }}
+      var fg = bodyStyle && bodyStyle.color ? bodyStyle.color : '#18181b';
+
+      var accent = '#f59e0b';
+      var btnEl = document.querySelector('button, .btn, a, h1');
+      if (btnEl) {{
+        var bs = window.getComputedStyle(btnEl);
+        if (bs.backgroundColor && bs.backgroundColor !== 'rgba(0, 0, 0, 0)' && bs.backgroundColor !== 'transparent') {{
+          accent = bs.backgroundColor;
+        }}
+      }}
+
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.fillStyle = accent;
+      ctx.fillRect(0, 0, W, 6);
+
+      var h1 = document.querySelector('h1, h2');
+      var titleStr = (h1 && (h1.innerText || h1.textContent) || document.title || 'Mica Artifact').replace(/\s+/g, ' ').trim();
+      var snippetStr = (document.body ? (document.body.innerText || '') : '').replace(/\s+/g, ' ').trim();
+      if (snippetStr.indexOf(titleStr) === 0) {{
+        snippetStr = snippetStr.slice(titleStr.length).trim();
+      }}
+
+      ctx.fillStyle = fg;
+      ctx.font = 'bold 26px system-ui, -apple-system, "Segoe UI", sans-serif';
+      var titleOut = titleStr.length > 26 ? titleStr.slice(0, 26) + '...' : titleStr;
+      ctx.fillText(titleOut, 32, 58, W - 64);
+
+      ctx.globalAlpha = 0.72;
+      ctx.font = '15px system-ui, -apple-system, "Segoe UI", sans-serif';
+      var line1 = snippetStr.slice(0, 38);
+      var line2 = snippetStr.slice(38, 76);
+      if (line1) ctx.fillText(line1, 32, 92, W - 64);
+      if (line2) ctx.fillText(line2 + (snippetStr.length > 76 ? '...' : ''), 32, 116, W - 64);
+      ctx.globalAlpha = 1;
+
+      var bestCanvas = null;
+      var bestArea = 0;
+      var canvases = document.querySelectorAll('canvas');
+      for (var i = 0; i < canvases.length; i++) {{
+        var cv = canvases[i];
+        var rect = cv.getBoundingClientRect();
+        var area = rect.width * rect.height;
+        if (cv.width > 20 && cv.height > 20 && area > bestArea) {{
+          bestArea = area;
+          bestCanvas = cv;
+        }}
+      }}
+
+      var emitPng = function () {{
+        try {{
+          var dataUrl = c.toDataURL('image/png');
+          if (dataUrl && dataUrl.length > 120) {{
+            postToHost('thumbnail-captured', {{ dataUrl: dataUrl }});
+          }}
+        }} catch (_err) {{}}
+      }};
+
+      if (bestCanvas) {{
+        try {{
+          ctx.drawImage(bestCanvas, 32, 138, W - 64, H - 166);
+        }} catch (_e) {{}}
+        emitPng();
+        return;
+      }}
+
+      var bestSvg = null;
+      var bestSvgArea = 0;
+      var svgs = document.querySelectorAll('svg');
+      for (var j = 0; j < svgs.length; j++) {{
+        var sv = svgs[j];
+        var sr = sv.getBoundingClientRect();
+        var sa = sr.width * sr.height;
+        if (sa > 3000 && sa > bestSvgArea) {{
+          bestSvgArea = sa;
+          bestSvg = sv;
+        }}
+      }}
+
+      if (bestSvg && typeof XMLSerializer !== 'undefined') {{
+        try {{
+          var clone = bestSvg.cloneNode(true);
+          if (!clone.getAttribute('xmlns')) {{
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+          }}
+          var xml = new XMLSerializer().serializeToString(clone);
+          var blob = new Blob([xml], {{ type: 'image/svg+xml;charset=utf-8' }});
+          var url = URL.createObjectURL(blob);
+          var img = new Image();
+          var finished = false;
+          img.onload = function () {{
+            if (finished) return;
+            finished = true;
+            try {{ ctx.drawImage(img, 32, 138, W - 64, H - 166); }} catch (_e2) {{}}
+            URL.revokeObjectURL(url);
+            emitPng();
+          }};
+          img.onerror = function () {{
+            if (finished) return;
+            finished = true;
+            URL.revokeObjectURL(url);
+            emitPng();
+          }};
+          setTimeout(function () {{
+            if (!finished) {{
+              finished = true;
+              URL.revokeObjectURL(url);
+              emitPng();
+            }}
+          }}, 450);
+          img.src = url;
+          return;
+        }} catch (_e3) {{}}
+      }}
+
+      emitPng();
+    }} catch (_topErr) {{}}
+  }}
 }})();
 </script>"#
     )

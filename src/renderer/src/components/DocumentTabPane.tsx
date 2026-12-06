@@ -2,8 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import type { IDockviewPanelProps } from 'dockview-react'
 import type {
   AnnotationItem,
-  DarkModePreference,
   DocDetailResponse,
+  DocMetaUpdate,
   HeadingItem,
   TextQuoteSelector
 } from '../../../shared/types'
@@ -13,6 +13,7 @@ import { CompanionNote } from './CompanionNote'
 import { HtmlViewer } from './HtmlViewer'
 import { OutlinePanel } from './OutlinePanel'
 import { SourceEditorPanel } from './SourceEditorPanel'
+import { VersionHistoryPanel } from './VersionHistoryPanel'
 
 export interface DocumentTabParams {
   docId: string
@@ -40,6 +41,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
   const [showNotePane, setShowNotePane] = useState(false)
   const [showAnnotations, setShowAnnotations] = useState(false)
   const [showSourcePane, setShowSourcePane] = useState(false)
+  const [showVersions, setShowVersions] = useState(false)
   const [sourceReloadNonce, setSourceReloadNonce] = useState(0)
   const [focusAnnotationId, setFocusAnnotationId] = useState<string | null>(null)
   const scrollTargetRef = useRef<((index: number) => void) | null>(null)
@@ -57,7 +59,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
     void loadDetail()
   }, [loadDetail, snapshot])
 
-  const handleUpdateMeta = async (patch: { darkMode?: DarkModePreference; tags?: string[] }) => {
+  const handleUpdateMeta = async (patch: DocMetaUpdate) => {
     const updated = await window.mica.updateDocMeta(docId, patch)
     if (updated) {
       setDetail(updated)
@@ -220,6 +222,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
         showNotePane={showNotePane}
         showAnnotations={showAnnotations}
         showSourcePane={showSourcePane}
+        showVersions={showVersions}
         annotations={annotations}
         reloadTrigger={sourceReloadNonce}
         onToggleOutline={() => setShowOutline((v) => !v)}
@@ -230,6 +233,17 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
             const next = !v
             if (next) {
               setShowOutline(false)
+              setShowVersions(false)
+            }
+            return next
+          })
+        }}
+        onToggleVersions={() => {
+          setShowVersions((v) => {
+            const next = !v
+            if (next) {
+              setShowOutline(false)
+              setShowSourcePane(false)
             }
             return next
           })
@@ -237,6 +251,7 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
         onSetNetworkMode={(mode) => void setNetworkMode(mode)}
         onUpdateDarkMode={(darkMode) => void handleUpdateMeta({ darkMode })}
         onUpdateTags={(tags) => void handleUpdateMeta({ tags })}
+        onUpdateMeta={(patch) => void handleUpdateMeta(patch)}
         onHeadingsChange={setHeadings}
         onCreateHighlight={handleCreateHighlight}
         onExcerptQuote={(sel) => void handleExcerptQuote(sel)}
@@ -294,6 +309,20 @@ export const DocumentTabPane: React.FC<IDockviewPanelProps<DocumentTabParams>> =
               setInfoMessage('源码已保存并热重载预览')
             }}
             onClose={() => setShowSourcePane(false)}
+            onError={setErrorMessage}
+          />
+        </div>
+      )}
+
+      {showVersions && (
+        <div className="w-80 shrink-0">
+          <VersionHistoryPanel
+            docId={detail.doc.docId}
+            onVersionApplied={(msg) => {
+              setSourceReloadNonce((n) => n + 1)
+              setInfoMessage(msg)
+            }}
+            onClose={() => setShowVersions(false)}
             onError={setErrorMessage}
           />
         </div>

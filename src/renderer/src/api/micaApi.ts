@@ -5,9 +5,11 @@ import { openPath } from '@tauri-apps/plugin-opener'
 import type {
   AnnotationItem,
   BacklinkItem,
+  CacheStats,
   DocDetailResponse,
   DocMetaUpdate,
   DocNetworkStats,
+  DocVersionItem,
   ExportResult,
   ImportHtmlPayload,
   NetworkMode,
@@ -42,6 +44,18 @@ export interface MicaApi {
   ) => Promise<DocDetailResponse | null>
   readDocSource: (docId: string) => Promise<string>
   writeDocSource: (docId: string, content: string) => Promise<DocDetailResponse | null>
+  saveDocThumbnail: (docId: string, dataUrl: string) => Promise<VaultSnapshot>
+  listDocVersions: (docId: string) => Promise<DocVersionItem[]>
+  readDocVersionSource: (docId: string, version: number) => Promise<string>
+  importNewVersion: (
+    docId: string,
+    newSource: string,
+    note?: string
+  ) => Promise<DocDetailResponse | null>
+  restoreDocVersion: (docId: string, version: number) => Promise<DocDetailResponse | null>
+  getCacheStats: () => Promise<CacheStats>
+  clearAssetCache: () => Promise<CacheStats>
+  revealInExplorer: (relPath: string) => Promise<void>
   updateRenderedText: (docId: string, text: string) => Promise<void>
   readNote: (docId: string) => Promise<string>
   writeNote: (docId: string, content: string) => Promise<void>
@@ -154,6 +168,22 @@ export function initMicaApi(): void {
     readDocSource: (docId) => invoke<string>('read_doc_source', { docId }),
     writeDocSource: (docId, content) =>
       invoke<DocDetailResponse | null>('write_doc_source', { docId, content }),
+    saveDocThumbnail: (docId, dataUrl) =>
+      invoke<VaultSnapshot>('save_doc_thumbnail', { docId, dataUrl }),
+    listDocVersions: (docId) => invoke<DocVersionItem[]>('list_doc_versions', { docId }),
+    readDocVersionSource: (docId, version) =>
+      invoke<string>('read_doc_version_source', { docId, version }),
+    importNewVersion: (docId, newSource, note) =>
+      invoke<DocDetailResponse | null>('import_new_version', {
+        docId,
+        newSource,
+        note: note || null
+      }),
+    restoreDocVersion: (docId, version) =>
+      invoke<DocDetailResponse | null>('restore_doc_version', { docId, version }),
+    getCacheStats: () => invoke<CacheStats>('get_cache_stats'),
+    clearAssetCache: () => invoke<CacheStats>('clear_asset_cache'),
+    revealInExplorer: (relPath) => invoke<void>('reveal_in_explorer', { relPath }),
     updateRenderedText: (docId, text) =>
       invoke<void>('update_rendered_text', { docId, text }),
     readNote: (docId) => invoke<string>('read_note', { docId }),

@@ -23,6 +23,8 @@ interface VaultStoreState {
   snapshot: VaultSnapshot | null
   serverPort: number
   activeDocId: string | null
+  recentDocIds: string[]
+  pendingSearchHighlight: { docId: string; query: string } | null
   selectedTags: string[]
   sidebarVisible: boolean
   showSearchModal: boolean
@@ -62,9 +64,31 @@ interface VaultStoreState {
   setShowSearchModal: (show: boolean) => void
   setShowPasteModal: (show: boolean) => void
   openPasteModal: (targetDir?: string) => void
+  setPendingSearchHighlight: (val: { docId: string; query: string } | null) => void
   setInfoMessage: (msg: string | null) => void
   setErrorMessage: (msg: string | null) => void
   clearError: () => void
+}
+
+const RECENT_DOCS_STORAGE_KEY = 'mica.recentDocs.v1'
+
+function loadRecentDocIds(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_DOCS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function saveRecentDocIds(ids: string[]): void {
+  try {
+    localStorage.setItem(RECENT_DOCS_STORAGE_KEY, JSON.stringify(ids))
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 function stripExt(name: string): string {
@@ -75,6 +99,8 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   snapshot: null,
   serverPort: 0,
   activeDocId: null,
+  recentDocIds: loadRecentDocIds(),
+  pendingSearchHighlight: null,
   selectedTags: [],
   sidebarVisible: true,
   showSearchModal: false,
@@ -119,7 +145,12 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   openDoc: (docId, options) => {
     const doc = get().snapshot?.docs.find((d) => d.docId === docId)
     if (!doc) return
-    set({ activeDocId: doc.docId })
+    const nextRecent = [doc.docId, ...get().recentDocIds.filter((id) => id !== doc.docId)].slice(
+      0,
+      12
+    )
+    saveRecentDocIds(nextRecent)
+    set({ activeDocId: doc.docId, recentDocIds: nextRecent })
     get().workspaceBridge?.openDoc(doc, options)
   },
 
@@ -290,6 +321,7 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
     })),
   openPasteModal: (targetDir) =>
     set({ showPasteModal: true, pasteTargetDir: targetDir || undefined }),
+  setPendingSearchHighlight: (pendingSearchHighlight) => set({ pendingSearchHighlight }),
   setInfoMessage: (infoMessage) => set({ infoMessage }),
   setErrorMessage: (errorMessage) => set({ errorMessage }),
   clearError: () => set({ errorMessage: null })

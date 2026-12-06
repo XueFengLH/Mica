@@ -256,3 +256,23 @@ pub struct ExportResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_count: Option<usize>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocVersionItem {
+    pub version: u32,
+    pub filename: String,
+    pub sha256: String,
+    pub created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub byte_len: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStats {
+    pub url_count: usize,
+    pub file_count: usize,
+    pub total_bytes: u64,
+}

@@ -213,6 +213,14 @@ pub fn run() {
             commands::save_doc_annotations,
             commands::read_doc_source,
             commands::write_doc_source,
+            commands::save_doc_thumbnail,
+            commands::list_doc_versions,
+            commands::read_doc_version_source,
+            commands::import_new_version,
+            commands::restore_doc_version,
+            commands::get_cache_stats,
+            commands::clear_asset_cache,
+            commands::reveal_in_explorer,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

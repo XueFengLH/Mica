@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::models::{
-    AnnotationItem, BacklinkItem, CreateNoteResponse, DocDetailResponse, DocMetaUpdate,
-    DocNetworkStats, ExportResult, ImportHtmlPayload, ImportHtmlResponse, NetworkMode,
-    SearchResultItem, VaultSnapshot,
+    AnnotationItem, BacklinkItem, CacheStats, CreateNoteResponse, DocDetailResponse, DocMetaUpdate,
+    DocNetworkStats, DocVersionItem, ExportResult, ImportHtmlPayload, ImportHtmlResponse,
+    NetworkMode, SearchResultItem, VaultSnapshot,
 };
 use crate::vault::manager::VaultManager;
 
@@ -385,4 +385,143 @@ pub fn write_doc_source(
         emit_vault_changed(&app, &snap);
     }
     Ok(detail)
+}
+
+#[tauri::command]
+pub fn save_doc_thumbnail(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    doc_id: String,
+    data_url: String,
+) -> Result<VaultSnapshot, String> {
+    let snap = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.save_doc_thumbnail(&doc_id, &data_url)?
+    };
+    emit_vault_changed(&app, &snap);
+    Ok(snap)
+}
+
+#[tauri::command]
+pub fn list_doc_versions(
+    state: State<'_, AppState>,
+    doc_id: String,
+) -> Result<Vec<DocVersionItem>, String> {
+    let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+    mgr.list_doc_versions(&doc_id)
+}
+
+#[tauri::command]
+pub fn read_doc_version_source(
+    state: State<'_, AppState>,
+    doc_id: String,
+    version: u32,
+) -> Result<String, String> {
+    let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+    mgr.read_doc_version_source(&doc_id, version)
+}
+
+#[tauri::command]
+pub fn import_new_version(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    doc_id: String,
+    new_source: String,
+    note: Option<String>,
+) -> Result<Option<DocDetailResponse>, String> {
+    let (detail, snap_opt) = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        let d = mgr.import_new_version(&doc_id, &new_source, note.as_deref())?;
+        let s = mgr.get_snapshot().ok();
+        (d, s)
+    };
+    if let Some(snap) = snap_opt {
+        emit_vault_changed(&app, &snap);
+    }
+    Ok(detail)
+}
+
+#[tauri::command]
+pub fn restore_doc_version(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    doc_id: String,
+    version: u32,
+) -> Result<Option<DocDetailResponse>, String> {
+    let (detail, snap_opt) = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        let d = mgr.restore_doc_version(&doc_id, version)?;
+        let s = mgr.get_snapshot().ok();
+        (d, s)
+    };
+    if let Some(snap) = snap_opt {
+        emit_vault_changed(&app, &snap);
+    }
+    Ok(detail)
+}
+
+#[tauri::command]
+pub fn get_cache_stats(state: State<'_, AppState>) -> Result<CacheStats, String> {
+    let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+    Ok(mgr.get_cache_stats())
+}
+
+#[tauri::command]
+pub fn clear_asset_cache(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<CacheStats, String> {
+    let stats = {
+        let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.clear_asset_cache()?
+    };
+    let net_stats = {
+        let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.get_network_stats()
+    };
+    let _ = app.emit("network:stats", net_stats);
+    Ok(stats)
+}
+
+#[tauri::command]
+pub fn reveal_in_explorer(state: State<'_, AppState>, rel_path: String) -> Result<(), String> {
+    let target = {
+        let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        mgr.resolve_reveal_path(&rel_path)?
+    };
+    #[cfg(target_os = "windows")]
+    {
+        if target.is_dir() {
+            std::process::Command::new("explorer")
+                .arg(&target)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        } else {
+            std::process::Command::new("explorer")
+                .arg(format!("/select,{}", target.display()))
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let open_dir = if target.is_dir() {
+            target.as_path()
+        } else {
+            target.parent().unwrap_or(target.as_path())
+        };
+        std::process::Command::new("xdg-open")
+            .arg(open_dir)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }

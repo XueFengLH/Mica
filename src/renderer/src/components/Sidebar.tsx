@@ -13,14 +13,17 @@ import {
   FileCode2,
   FilePlus,
   FileText,
+  Filter,
   Folder,
   FolderOpen,
   FolderPlus,
+  FolderSearch,
   Hash,
   MoreHorizontal,
   Pencil,
   Trash2,
-  Upload
+  Upload,
+  X
 } from 'lucide-react'
 import type { VaultDocSummary, VaultFileNode } from '../../../shared/types'
 import type { OpenDocOptions } from '../store/useVaultStore'
@@ -28,6 +31,8 @@ import {
   buildTagTree,
   collectFolderPaths,
   countFolderDocs,
+  filterTagTreeNodes,
+  filterTreeNodes,
   getParentRelPath,
   matchesAllSelectedTags,
   sortTreeNodes,
@@ -78,6 +83,17 @@ interface DragPayload {
 
 const EXPANDED_DIRS_STORAGE_KEY = 'mica.expandedDirs.v1'
 const SORT_BY_STORAGE_KEY = 'mica.sortBy.v1'
+const SIDEBAR_WIDTH_STORAGE_KEY = 'mica.sidebarWidth.v1'
+
+function loadSidebarWidth(): number {
+  try {
+    const raw = Number(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY))
+    if (Number.isFinite(raw) && raw >= 180 && raw <= 420) return raw
+  } catch {
+    // ignore storage errors
+  }
+  return 240
+}
 
 function loadExpandedDirs(): Record<string, boolean> {
   try {
@@ -228,15 +244,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onImportFilesDialog
 }) => {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('folders')
+  const [sidebarWidth, setSidebarWidth] = useState<number>(loadSidebarWidth)
+  const [filterText, setFilterText] = useState('')
   const [sortBy, setSortBy] = useState<SortMode>(loadSortBy)
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>(loadExpandedDirs)
   const [expandedTags, setExpandedTags] = useState<Record<string, boolean>>({})
+  const [selectedNode, setSelectedNode] = useState<VaultFileNode | null>(null)
   const [inlineDraft, setInlineDraft] = useState<InlineDraft | null>(null)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<ConfirmDeleteState | null>(null)
   const [draggingItem, setDraggingItem] = useState<DragPayload | null>(null)
   const [dropTargetDir, setDropTargetDir] = useState<string | null>(null)
   const draggingRef = useRef<DragPayload | null>(null)
+  const sidebarWidthRef = useRef(sidebarWidth)
+  sidebarWidthRef.current = sidebarWidth
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(sidebarWidth))
+    } catch {
+      // ignore storage quota error
+    }
+  }, [sidebarWidth])
+
+  const startResizeDrag = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = sidebarWidthRef.current
+    document.body.classList.add('mica-resizing')
+
+    const onMouseMove = (ev: MouseEvent) => {
+      const next = Math.max(180, Math.min(420, startW + (ev.clientX - startX)))
+      setSidebarWidth(next)
+    }
+
+    const onMouseUp = () => {
+      document.body.classList.remove('mica-resizing')
+      window.removeEventListener('mousemove', onMouseMove)
+      window.removeEventListener('mouseup', onMouseUp)
+    }
+
+    window.addEventListener('mousemove', onMouseMove)
+    window.addEventListener('mouseup', onMouseUp)
+  }
 
   useEffect(() => {
     try {
@@ -269,8 +319,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }, [contextMenu])
 
   const sortedTree = useMemo(() => sortTreeNodes(tree, sortBy), [tree, sortBy])
+  const visibleTree = useMemo(
+    () => filterTreeNodes(sortedTree, filterText),
+    [sortedTree, filterText]
+  )
   const allFolderPaths = useMemo(() => collectFolderPaths(sortedTree), [sortedTree])
   const tagTree = useMemo(() => buildTagTree(docs), [docs])
+  const visibleTagTree = useMemo(
+    () => filterTagTreeNodes(tagTree, filterText),
+    [tagTree, filterText]
+  )
 
   const allDirsCollapsed = useMemo(() => {
     if (allFolderPaths.length === 0) return false
@@ -301,8 +359,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return docs.filter((d) => matchesAllSelectedTags(d.tags, selectedTags))
   }, [docs, selectedTags])
 
-  const isDirExpanded = (relPath: string) => expandedDirs[relPath] ?? true
-  const isTagExpanded = (fullPath: string) => expandedTags[fullPath] ?? true
+  const isFiltering = filterText.trim().length > 0
+  const isDirExpanded = (relPath: string) => isFiltering || (expandedDirs[relPath] ?? true)
+  const isTagExpanded = (fullPath: string) => isFiltering || (expandedTags[fullPath] ?? true)
 
   const toggleDir = (relPath: string) => {
     setExpandedDirs((prev) => ({
@@ -451,7 +510,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <button
                 type="button"
-                onClick={() => toggleDir(node.relPath)}
+                onClick={() => {
+                  setSelectedNode(node)
+                  toggleDir(node.relPath)
+                }}
                 className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
                 title={node.relPath}
               >
@@ -552,9 +614,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
           <button
             type="button"
-            onClick={(e) =>
-              node.docId && onSelectDoc(node.docId, { splitRight: e.ctrlKey || e.metaKey })
-            }
+            onClick={(e) => {
+              setSelectedNode(node)
+              if (node.docId) {
+                onSelectDoc(node.docId, { splitRight: e.ctrlKey || e.metaKey })
+              }
+            }}
             onDoubleClick={(e) => {
               e.stopPropagation()
               startRename(node)
@@ -673,7 +738,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   return (
-    <aside className="relative flex h-full w-60 shrink-0 flex-col border-r border-white/[0.06] bg-[#121215]">
+    <aside
+      tabIndex={0}
+      style={{ width: sidebarWidth }}
+      onKeyDown={(e) => {
+        const target = e.target as HTMLElement | null
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+        if (inlineDraft || confirmDelete) return
+        if (!selectedNode) return
+        if (e.key === 'F2') {
+          e.preventDefault()
+          startRename(selectedNode)
+        } else if (e.key === 'Delete') {
+          e.preventDefault()
+          setConfirmDelete({
+            relPath: selectedNode.relPath,
+            name: selectedNode.title || selectedNode.name,
+            isDir: selectedNode.type === 'dir'
+          })
+        }
+      }}
+      className="relative flex h-full shrink-0 flex-col border-r border-white/[0.06] bg-[#121215] focus:outline-none"
+    >
       {/* Compact Header: Mode Switch + Actions */}
       <div className="flex h-9 items-center justify-between border-b border-white/[0.06] px-2">
         <div className="flex items-center rounded-md bg-white/[0.04] p-0.5 text-[11px]">
@@ -775,6 +861,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
+      {/* Compact Quick Filter Strip */}
+      <div className="border-b border-white/[0.05] px-2 py-1.5">
+        <div className="relative flex items-center">
+          <Filter className="pointer-events-none absolute left-2 h-3 w-3 text-zinc-500" />
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder={sidebarTab === 'folders' ? '快速过滤目录或文件...' : '快速过滤嵌套标签...'}
+            className="w-full rounded-md border border-white/[0.06] bg-[#16161a] py-1 pr-6 pl-6.5 text-[11.5px] text-zinc-200 placeholder-zinc-600 focus:border-amber-400/50 focus:outline-none"
+          />
+          {filterText && (
+            <button
+              type="button"
+              onClick={() => setFilterText('')}
+              className="absolute right-1.5 rounded p-0.5 text-zinc-500 hover:text-zinc-200"
+              title="清除过滤"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Main Content Area */}
       <div
         className="flex flex-1 flex-col overflow-y-auto px-2 py-2"
@@ -808,12 +918,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </div>
               )}
 
-            {sortedTree.length === 0 ? (
+            {visibleTree.length === 0 ? (
               <div className="px-3 py-10 text-center text-xs text-zinc-500">
-                Vault 为空，新建目录、笔记或拖放文件入库
+                {isFiltering ? '未找到匹配的文件或目录' : 'Vault 为空，新建目录、笔记或拖放文件入库'}
               </div>
             ) : (
-              <div className="space-y-0.5">{renderTreeNodes(sortedTree, 0)}</div>
+              <div className="space-y-0.5">{renderTreeNodes(visibleTree, 0)}</div>
             )}
 
             {/* Root Dropzone when dragging nested items */}
@@ -863,7 +973,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
             ) : (
               <>
-                <div className="space-y-0.5">{renderTagTreeNodes(tagTree, 0)}</div>
+                <div className="space-y-0.5">
+                  {visibleTagTree.length === 0 ? (
+                    <div className="px-3 py-6 text-center text-xs text-zinc-500">
+                      未找到匹配的标签
+                    </div>
+                  ) : (
+                    renderTagTreeNodes(visibleTagTree, 0)
+                  )}
+                </div>
 
                 {selectedTags.length > 0 && (
                   <div className="mt-3 border-t border-white/[0.06] pt-2.5">
@@ -1035,6 +1153,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={() => {
                   const target = contextMenu.node!
                   setContextMenu(null)
+                  void window.mica.revealInExplorer(target.relPath)
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-white/[0.07]"
+              >
+                <FolderSearch className="h-3.5 w-3.5 text-zinc-400" />
+                <span>在资源管理器中显示</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = contextMenu.node!
+                  setContextMenu(null)
                   startRename(target)
                 }}
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-white/[0.07]"
@@ -1089,6 +1219,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span>在右侧分屏打开</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  const target = contextMenu.node!
+                  setContextMenu(null)
+                  void window.mica.revealInExplorer(target.relPath)
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-white/[0.07]"
+              >
+                <FolderSearch className="h-3.5 w-3.5 text-zinc-400" />
+                <span>在资源管理器中显示</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1180,6 +1322,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
       )}
+
+      {/* Drag-to-resize right edge handle */}
+      <div
+        onMouseDown={startResizeDrag}
+        className="absolute top-0 right-0 bottom-0 z-20 w-1 cursor-col-resize bg-transparent transition hover:bg-amber-400/40"
+        title="拖拽调整侧边栏宽度"
+      />
     </aside>
   )
 }

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use url::Url;
 
-use crate::models::{DocNetworkStats, NetworkEventItem, NetworkMode};
+use crate::models::{CacheStats, DocNetworkStats, NetworkEventItem, NetworkMode};
 use crate::vault::sidecar::atomic_write;
 
 pub const DEFAULT_ALLOWLIST_HOSTS: &[&str] = &[
@@ -452,6 +452,45 @@ impl AssetCacheProxy {
                 }
             }
         }
+    }
+
+    pub fn get_cache_stats(&self) -> CacheStats {
+        let mut file_count = 0usize;
+        let mut total_bytes = 0u64;
+        if let Ok(entries) = fs::read_dir(&self.assets_dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                if name.to_string_lossy() == "url-index.json" {
+                    continue;
+                }
+                if let Ok(meta) = entry.metadata() {
+                    if meta.is_file() {
+                        file_count += 1;
+                        total_bytes += meta.len();
+                    }
+                }
+            }
+        }
+        CacheStats {
+            url_count: self.url_index.len(),
+            file_count,
+            total_bytes,
+        }
+    }
+
+    pub fn clear_cache(&mut self) -> Result<CacheStats, String> {
+        if let Ok(entries) = fs::read_dir(&self.assets_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file() {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
+        self.url_index.clear();
+        self.stats = DocNetworkStats::default();
+        self.flush_index_sync();
+        Ok(self.get_cache_stats())
     }
 }
 

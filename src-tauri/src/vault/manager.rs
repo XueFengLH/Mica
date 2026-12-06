@@ -1,3 +1,4 @@
+use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use regex::Regex;
@@ -10,9 +11,10 @@ use std::time::Duration;
 
 use crate::indexer::search_index::{IndexDocumentInput, SearchIndex};
 use crate::models::{
-    AnnotationItem, BacklinkItem, CreateNoteResponse, DocDetailResponse, DocKind, DocMetaUpdate,
-    DocNetworkStats, ExportResult, ImportHtmlPayload, ImportHtmlResponse, MicaSidecar, NetworkMode,
-    SearchResultItem, VaultDocSummary, VaultFileNode, VaultSnapshot,
+    AnnotationItem, BacklinkItem, CacheStats, CreateNoteResponse, DocDetailResponse, DocKind,
+    DocMetaUpdate, DocNetworkStats, DocVersionItem, ExportResult, ImportHtmlPayload,
+    ImportHtmlResponse, MicaSidecar, NetworkMode, SearchResultItem, VaultDocSummary, VaultFileNode,
+    VaultSnapshot,
 };
 use crate::runtime::asset_proxy::{AssetCacheProxy, ReqwestAssetFetcher};
 use crate::runtime::jsx_runtime::extract_jsx_title_and_features;
@@ -896,6 +898,16 @@ impl VaultManager {
         let Some(rec) = self.resolve_doc(doc_id) else {
             return Ok(None);
         };
+        if rec.kind != DocKind::Markdown {
+            if let Ok(existing_bytes) = fs::read(&rec.abs_path) {
+                if compute_sha256(&existing_bytes) != compute_sha256(content.as_bytes()) {
+                    let _ = self.archive_current_version(&rec, Some("源码热修前自动归档"));
+                    if let Some(thumb) = self.get_thumbnail_path(&rec.doc_id) {
+                        let _ = fs::remove_file(thumb);
+                    }
+                }
+            }
+        }
         atomic_write(&rec.abs_path, content.as_bytes())?;
         if rec.kind == DocKind::Markdown {
             self.index_markdown_file(&rec.abs_path)?;
@@ -904,6 +916,202 @@ impl VaultManager {
             self.index_artifact_file(&rec.abs_path)?;
         }
         self.get_doc_detail(doc_id)
+    }
+
+    pub fn save_doc_thumbnail(
+        &mut self,
+        doc_id: &str,
+        data_url: &str,
+    ) -> Result<VaultSnapshot, String> {
+        let _ = self
+            .resolve_doc(doc_id)
+            .ok_or_else(|| "Document not found".to_string())?;
+        let thumb_path = self
+            .get_thumbnail_path(doc_id)
+            .ok_or_else(|| "Invalid document ID".to_string())?;
+        let b64 = data_url
+            .split_once(";base64,")
+            .map(|(_, rest)| rest)
+            .unwrap_or(data_url)
+            .trim();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(b64)
+            .map_err(|e| format!("Invalid thumbnail base64: {}", e))?;
+        if bytes.is_empty() || bytes.len() > 4 * 1024 * 1024 {
+            return Err("Thumbnail payload size out of bounds".to_string());
+        }
+        atomic_write(&thumb_path, &bytes)?;
+        let next_thumb_url = self.get_thumbnail_url_if_exists(doc_id);
+        let key = doc_id.to_lowercase();
+        if let Ok(mut map) = self.docs_by_id.write() {
+            if let Some(entry) = map.get_mut(&key) {
+                entry.summary.thumbnail_url = next_thumb_url;
+            }
+        }
+        self.get_snapshot()
+    }
+
+    fn get_doc_history_dir(&self, doc_id: &str) -> Result<PathBuf, String> {
+        let root = self
+            .vault_root
+            .as_ref()
+            .ok_or_else(|| "No Vault is currently open".to_string())?;
+        let safe: String = doc_id
+            .to_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        if safe.is_empty() {
+            return Err("Invalid document ID".to_string());
+        }
+        Ok(root.join(".mica").join("history").join(safe))
+    }
+
+    fn read_history_manifest(&self, history_dir: &Path) -> Vec<DocVersionItem> {
+        let manifest_path = history_dir.join("index.json");
+        fs::read_to_string(manifest_path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<Vec<DocVersionItem>>(&s).ok())
+            .unwrap_or_default()
+    }
+
+    fn archive_current_version(
+        &self,
+        rec: &IndexedDocRecord,
+        note: Option<&str>,
+    ) -> Result<DocVersionItem, String> {
+        let history_dir = self.get_doc_history_dir(&rec.doc_id)?;
+        fs::create_dir_all(&history_dir).map_err(|e| e.to_string())?;
+        let mut versions = self.read_history_manifest(&history_dir);
+
+        let bytes = fs::read(&rec.abs_path).map_err(|e| e.to_string())?;
+        let sha256 = compute_sha256(&bytes);
+        if let Some(last) = versions.last() {
+            if last.sha256 == sha256 {
+                return Ok(last.clone());
+            }
+        }
+
+        let next_ver = versions.iter().map(|v| v.version).max().unwrap_or(0) + 1;
+        let ext = rec
+            .abs_path
+            .extension()
+            .map(|e| format!(".{}", e.to_string_lossy()))
+            .unwrap_or_else(|| ".html".to_string());
+        let filename = format!("v{:03}{}", next_ver, ext);
+        let dest = history_dir.join(&filename);
+        atomic_write(&dest, &bytes)?;
+
+        let item = DocVersionItem {
+            version: next_ver,
+            filename,
+            sha256,
+            created_at: Utc::now().to_rfc3339(),
+            note: note
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            byte_len: bytes.len() as u64,
+        };
+        versions.push(item.clone());
+        let manifest_json = serde_json::to_string_pretty(&versions).map_err(|e| e.to_string())?;
+        atomic_write(&history_dir.join("index.json"), manifest_json.as_bytes())?;
+        Ok(item)
+    }
+
+    pub fn list_doc_versions(&self, doc_id: &str) -> Result<Vec<DocVersionItem>, String> {
+        let history_dir = self.get_doc_history_dir(doc_id)?;
+        if !history_dir.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut versions = self.read_history_manifest(&history_dir);
+        versions.sort_by(|a, b| b.version.cmp(&a.version));
+        Ok(versions)
+    }
+
+    pub fn read_doc_version_source(&self, doc_id: &str, version: u32) -> Result<String, String> {
+        let history_dir = self.get_doc_history_dir(doc_id)?;
+        let versions = self.read_history_manifest(&history_dir);
+        let item = versions
+            .into_iter()
+            .find(|v| v.version == version)
+            .ok_or_else(|| format!("未找到 v{} 历史版本", version))?;
+        let target = history_dir.join(item.filename);
+        fs::read_to_string(target).map_err(|e| e.to_string())
+    }
+
+    pub fn import_new_version(
+        &mut self,
+        doc_id: &str,
+        new_source: &str,
+        note: Option<&str>,
+    ) -> Result<Option<DocDetailResponse>, String> {
+        let Some(rec) = self.resolve_doc(doc_id) else {
+            return Ok(None);
+        };
+        if rec.kind == DocKind::Markdown {
+            return Err("Markdown 文档请直接编辑保存".to_string());
+        }
+        self.archive_current_version(&rec, note.or(Some("新版本覆盖前归档")))?;
+        if let Some(thumb) = self.get_thumbnail_path(&rec.doc_id) {
+            let _ = fs::remove_file(thumb);
+        }
+        self.rendered_text_cache.remove(&rec.doc_id);
+        atomic_write(&rec.abs_path, new_source.as_bytes())?;
+        self.index_artifact_file(&rec.abs_path)?;
+        self.get_doc_detail(doc_id)
+    }
+
+    pub fn restore_doc_version(
+        &mut self,
+        doc_id: &str,
+        version: u32,
+    ) -> Result<Option<DocDetailResponse>, String> {
+        let Some(rec) = self.resolve_doc(doc_id) else {
+            return Ok(None);
+        };
+        if rec.kind == DocKind::Markdown {
+            return Ok(None);
+        }
+        let target_source = self.read_doc_version_source(doc_id, version)?;
+        self.archive_current_version(&rec, Some(&format!("回滚至 v{} 前备份", version)))?;
+        if let Some(thumb) = self.get_thumbnail_path(&rec.doc_id) {
+            let _ = fs::remove_file(thumb);
+        }
+        self.rendered_text_cache.remove(&rec.doc_id);
+        atomic_write(&rec.abs_path, target_source.as_bytes())?;
+        self.index_artifact_file(&rec.abs_path)?;
+        self.get_doc_detail(doc_id)
+    }
+
+    pub fn get_cache_stats(&self) -> CacheStats {
+        self.proxy
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|p| p.get_cache_stats()))
+            .unwrap_or_default()
+    }
+
+    pub fn clear_asset_cache(&self) -> Result<CacheStats, String> {
+        let mut guard = self.proxy.lock().map_err(|e| e.to_string())?;
+        if let Some(p) = guard.as_mut() {
+            p.clear_cache()
+        } else {
+            Ok(CacheStats::default())
+        }
+    }
+
+    pub fn resolve_reveal_path(&self, rel_path: &str) -> Result<PathBuf, String> {
+        let resolved = self.resolve_inside_vault(Some(rel_path))?;
+        if !resolved.exists() {
+            return Err("目标路径不存在".to_string());
+        }
+        let raw = resolved.to_string_lossy().to_string();
+        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+            Ok(PathBuf::from(stripped))
+        } else {
+            Ok(resolved)
+        }
     }
 
     pub fn save_doc_state(
@@ -1598,5 +1806,66 @@ mod tests {
 
         let source_hits = mgr.search("热修公式").unwrap();
         assert!(source_hits.iter().any(|r| r.doc_id == doc_id));
+    }
+
+    #[test]
+    fn version_history_thumbnail_and_cache_stats_work() {
+        let dir = tempdir().unwrap();
+        let vault = dir.path();
+
+        let mut mgr = make_manager();
+        mgr.open(vault).unwrap();
+
+        let imported = mgr
+            .import_html(&ImportHtmlPayload {
+                html: "<html><head><title>版本实验</title></head><body><h1>V1 版本</h1></body></html>".into(),
+                filename: Some("ver-demo".into()),
+                target_dir: None,
+                prompt: Some("生成 V1".into()),
+                source_model: Some("Claude".into()),
+                tags: None,
+                format: None,
+            })
+            .unwrap();
+        let doc_id = imported.doc_id.clone();
+
+        mgr.import_new_version(
+            &doc_id,
+            "<html><head><title>版本实验</title></head><body><h1>V2 改进版</h1></body></html>",
+            Some("升级标题与布局"),
+        )
+        .unwrap();
+
+        let versions = mgr.list_doc_versions(&doc_id).unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].version, 1);
+        assert_eq!(versions[0].note.as_deref(), Some("升级标题与布局"));
+        let v1_src = mgr.read_doc_version_source(&doc_id, 1).unwrap();
+        assert!(v1_src.contains("V1 版本"));
+
+        mgr.restore_doc_version(&doc_id, 1).unwrap();
+        assert!(mgr.read_doc_source(&doc_id).unwrap().contains("V1 版本"));
+        let versions_after_restore = mgr.list_doc_versions(&doc_id).unwrap();
+        assert_eq!(versions_after_restore.len(), 2);
+
+        // Save 1x1 PNG thumbnail
+        let png_data = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let snap_with_thumb = mgr.save_doc_thumbnail(&doc_id, png_data).unwrap();
+        let doc_summary = snap_with_thumb
+            .docs
+            .iter()
+            .find(|d| d.doc_id == doc_id)
+            .unwrap();
+        assert!(doc_summary.thumbnail_url.is_some());
+
+        // Cache stats & clear
+        let assets_dir = vault.join(".mica").join("assets");
+        fs::write(assets_dir.join("dummyhash"), b"hello-asset").unwrap();
+        let st = mgr.get_cache_stats();
+        assert!(st.file_count >= 1);
+        assert!(st.total_bytes >= 11);
+        let cleared = mgr.clear_asset_cache().unwrap();
+        assert_eq!(cleared.file_count, 0);
+        assert_eq!(cleared.total_bytes, 0);
     }
 }

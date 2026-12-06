@@ -131,3 +131,46 @@ export function sortTreeNodes(nodes: VaultFileNode[], sortBy: SortMode): VaultFi
 
   return [...dirs, ...files]
 }
+
+export function filterTreeNodes(nodes: VaultFileNode[], rawKeyword: string): VaultFileNode[] {
+  const kw = rawKeyword.trim().toLowerCase()
+  if (!kw) return nodes
+  const out: VaultFileNode[] = []
+  for (const node of nodes) {
+    if (node.type === 'dir') {
+      const filteredChildren = node.children ? filterTreeNodes(node.children, kw) : []
+      if (node.name.toLowerCase().includes(kw) || filteredChildren.length > 0) {
+        out.push({
+          ...node,
+          children: filteredChildren
+        })
+      }
+    } else {
+      const hay = `${node.title ?? ''} ${node.name} ${node.relPath}`.toLowerCase()
+      if (hay.includes(kw)) {
+        out.push(node)
+      }
+    }
+  }
+  return out
+}
+
+export function filterTagTreeNodes(nodes: TagTreeNode[], rawKeyword: string): TagTreeNode[] {
+  const kw = rawKeyword.trim().toLowerCase().replace(/^#/, '')
+  if (!kw) return nodes
+  const out: TagTreeNode[] = []
+  for (const node of nodes) {
+    const filteredChildren = filterTagTreeNodes(node.children, kw)
+    if (
+      node.fullPath.toLowerCase().includes(kw) ||
+      node.segment.toLowerCase().includes(kw) ||
+      filteredChildren.length > 0
+    ) {
+      out.push({
+        ...node,
+        children: filteredChildren
+      })
+    }
+  }
+  return out
+}

@@ -89,6 +89,7 @@ export const App: React.FC = () => {
     setShowSearchModal,
     setShowPasteModal,
     openPasteModal,
+    setPendingSearchHighlight,
     setInfoMessage,
     clearError,
     registerWorkspaceBridge
@@ -486,7 +487,12 @@ export const App: React.FC = () => {
       <SearchModal
         open={showSearchModal}
         onClose={() => setShowSearchModal(false)}
-        onSelectDoc={(docId) => openDoc(docId)}
+        onSelectDoc={(docId, opts) => {
+          if (opts?.highlightQuery) {
+            setPendingSearchHighlight({ docId, query: opts.highlightQuery })
+          }
+          openDoc(docId, { splitRight: opts?.splitRight })
+        }}
       />
 
       <PasteImportModal
