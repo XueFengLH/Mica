@@ -14,6 +14,23 @@ use crate::runtime::jsx_runtime::{
 use crate::vault::manager::IndexedDocRecord;
 use crate::vault::sidecar::read_sidecar_if_exists;
 
+fn embedded_vendor_bundle(file_name: &str) -> Option<&'static [u8]> {
+    match file_name {
+        "react.mjs" => Some(include_bytes!("../../../resources/jsx-vendor/react.mjs")),
+        "react-jsx-runtime.mjs" => Some(include_bytes!(
+            "../../../resources/jsx-vendor/react-jsx-runtime.mjs"
+        )),
+        "react-dom-client.mjs" => Some(include_bytes!(
+            "../../../resources/jsx-vendor/react-dom-client.mjs"
+        )),
+        "lucide-react.mjs" => Some(include_bytes!(
+            "../../../resources/jsx-vendor/lucide-react.mjs"
+        )),
+        "sucrase.mjs" => Some(include_bytes!("../../../resources/jsx-vendor/sucrase.mjs")),
+        _ => None,
+    }
+}
+
 fn mime_by_ext(ext: &str) -> &'static str {
     match ext.to_lowercase().as_str() {
         ".html" | ".htm" => "text/html; charset=utf-8",
@@ -155,14 +172,20 @@ fn handle_http_request(
         if !file_name.ends_with(".mjs") {
             return text_response(404, "Vendor bundle not found", "text/plain");
         }
-        let Some(vendor_dir) = ctx.vendor_dir.as_ref() else {
-            return text_response(404, "Vendor directory unavailable", "text/plain");
-        };
-        let target = vendor_dir.join(file_name);
-        if let Ok(bytes) = fs::read(target) {
+        if let Some(vendor_dir) = ctx.vendor_dir.as_ref() {
+            if let Ok(bytes) = fs::read(vendor_dir.join(file_name)) {
+                return bytes_response(
+                    200,
+                    bytes,
+                    "application/javascript; charset=utf-8",
+                    Some("no-store"),
+                );
+            }
+        }
+        if let Some(embedded) = embedded_vendor_bundle(file_name) {
             return bytes_response(
                 200,
-                bytes,
+                embedded.to_vec(),
                 "application/javascript; charset=utf-8",
                 Some("no-store"),
             );

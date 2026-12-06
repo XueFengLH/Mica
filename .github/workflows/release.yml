@@ -36,17 +36,21 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
 
+      - name: Build web frontend and JSX vendor bundles
+        run: npm run build:web
+
       - name: Run Rust tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
       - name: Build Tauri application and installers
         run: npx tauri build
 
-      - name: Package portable zip
+      - name: Package standalone exe and portable zip
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
           if (-not $tag -or $tag -eq "main") { $tag = "v0.1.0" }
+          Copy-Item "src-tauri/target/release/mica.exe" "Mica-$tag-windows-x64-standalone.exe" -Force
           $stage = "release-portable/Mica-$tag-windows-x64-portable"
           New-Item -ItemType Directory -Force -Path "$stage/resources/jsx-vendor" | Out-Null
           Copy-Item "src-tauri/target/release/mica.exe" "$stage/mica.exe" -Force
@@ -64,11 +68,13 @@ jobs:
 
             面向 AI 生成交互式 HTML / React TSX Artifact 与 Markdown 的本地优先知识库（Tauri 2.x + Rust）。
 
-            ### 安装包说明
-            - **`Mica_*_x64-setup.exe`**：Windows 安装向导版（推荐日常安装使用）
-            - **`Mica_*_x64_*.msi`**：Windows MSI 企业/标准安装包
-            - **`Mica-*-windows-x64-portable.zip`**：绿色免安装便携版（解压即用，内置 `sample-vault` 示例库）
+            ### 下载文件说明
+            - **`Mica-*-windows-x64-standalone.exe`**：纯单文件免安装版（已内置 React 运行时，下载后直接双击即可使用）
+            - **`Mica_*_x64-setup.exe`**：Windows 安装向导版（支持开始菜单快捷方式与示例库释放）
+            - **`Mica_*_x64_*.msi`**：Windows MSI 安装包
+            - **`Mica-*-windows-x64-portable.zip`**：含 `sample-vault` 示例库的免安装压缩包
           files: |
+            Mica-*-windows-x64-standalone.exe
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/bundle/msi/*.msi
             Mica-*-windows-x64-portable.zip
