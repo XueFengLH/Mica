@@ -9,10 +9,25 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use tauri::{Emitter, Manager};
+use uuid::Uuid;
 
 use crate::commands::AppState;
-use crate::runtime::server::{start_local_server, ServerContext};
+use crate::runtime::server::{start_local_server, ClipperHandler, ServerContext};
 use crate::vault::manager::VaultManager;
+
+fn load_or_create_clipper_token(config_dir: &Path) -> String {
+    let token_path = config_dir.join("mica-clipper-token.txt");
+    if let Ok(existing) = fs::read_to_string(&token_path) {
+        let trimmed = existing.trim();
+        if trimmed.len() >= 16 {
+            return trimmed.to_string();
+        }
+    }
+    let token = Uuid::new_v4().to_string();
+    let _ = fs::create_dir_all(config_dir);
+    let _ = fs::write(&token_path, &token);
+    token
+}
 
 fn resolve_vendor_dir(app: &tauri::App) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -131,25 +146,29 @@ pub fn run() {
             let vault_root_provider = Arc::new(RwLock::new(None));
             let vendor_dir = resolve_vendor_dir(app);
 
+            let config_dir = app
+                .path()
+                .app_config_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let config_path = config_dir.join("mica-config.json");
+            let clipper_token = load_or_create_clipper_token(&config_dir);
+
             let app_handle_stats = app.handle().clone();
             let server_ctx = Arc::new(ServerContext {
                 docs_by_id: docs_by_id.clone(),
                 proxy: proxy.clone(),
                 vault_root_provider: vault_root_provider.clone(),
                 vendor_dir,
+                clipper_token: clipper_token.clone(),
+                clipper_handler: RwLock::new(None),
                 on_stats: Arc::new(move |stats| {
                     let _ = app_handle_stats.emit("network:stats", stats);
                 }),
             });
 
-            let server_port = start_local_server(server_ctx)
+            let server_port = start_local_server(server_ctx.clone())
                 .map_err(|e| Box::new(std::io::Error::new(std::io::ErrorKind::Other, e)))?;
 
-            let config_dir = app
-                .path()
-                .app_config_dir()
-                .unwrap_or_else(|_| PathBuf::from("."));
-            let config_path = config_dir.join("mica-config.json");
             let initial_vault = read_last_vault_path(&config_path)
                 .unwrap_or_else(|| resolve_default_vault_path(app));
 
@@ -161,6 +180,21 @@ pub fn run() {
             }
 
             let manager_arc = Arc::new(Mutex::new(mgr));
+            {
+                let app_handle_clipper = app.handle().clone();
+                let mgr_for_clipper = manager_arc.clone();
+                let handler: ClipperHandler = Arc::new(move |payload| {
+                    let res = {
+                        let mut guard = mgr_for_clipper.lock().map_err(|e| e.to_string())?;
+                        guard.import_html(&payload)?
+                    };
+                    let _ = app_handle_clipper.emit("vault:changed", res.snapshot);
+                    Ok(res.doc_id)
+                });
+                if let Ok(mut guard) = server_ctx.clipper_handler.write() {
+                    *guard = Some(handler);
+                }
+            }
             {
                 let app_handle_watch = app.handle().clone();
                 let mgr_for_watcher = manager_arc.clone();
@@ -178,6 +212,7 @@ pub fn run() {
                 manager: manager_arc,
                 vault_root_provider,
                 server_port,
+                clipper_token,
                 config_path,
             });
 
@@ -221,6 +256,10 @@ pub fn run() {
             commands::get_cache_stats,
             commands::clear_asset_cache,
             commands::reveal_in_explorer,
+            commands::get_knowledge_graph,
+            commands::load_canvas_board,
+            commands::save_canvas_board,
+            commands::get_clipper_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

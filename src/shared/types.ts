@@ -161,3 +161,31 @@ export interface CacheStats {
   fileCount: number
   totalBytes: number
 }
+
+export interface GraphNode {
+  id: string
+  title: string
+  relPath: string
+  kind: DocKind
+  folder: string
+  tags: string[]
+  thumbnailUrl?: string
+  degree: number
+}
+
+export interface GraphEdge {
+  source: string
+  target: string
+  kind: 'wikilink' | 'shared-tag'
+}
+
+export interface KnowledgeGraph {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+}
+
+export interface ClipperInfo {
+  port: number
+  token: string
+  endpoint: string
+}

@@ -8,10 +8,13 @@ import {
   FolderOpen,
   LayoutGrid,
   Minus,
+  Network,
   PanelLeft,
   Plus,
   Search,
+  Settings,
   Square,
+  Workflow,
   X
 } from 'lucide-react'
 
@@ -21,9 +24,12 @@ interface TitleBarProps {
   onToggleSidebar: () => void
   onOpenVaultDialog: () => void
   onOpenGallery: () => void
+  onOpenGraph: () => void
+  onOpenCanvas: () => void
   onOpenSearchModal: () => void
   onOpenPasteModal: () => void
   onImportFilesDialog: () => void
+  onOpenSettingsModal: () => void
 }
 
 export const TitleBar: React.FC<TitleBarProps> = ({
@@ -32,9 +38,12 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   onToggleSidebar,
   onOpenVaultDialog,
   onOpenGallery,
+  onOpenGraph,
+  onOpenCanvas,
   onOpenSearchModal,
   onOpenPasteModal,
-  onImportFilesDialog
+  onImportFilesDialog,
+  onOpenSettingsModal
 }) => {
   const [isMaximized, setIsMaximized] = useState(false)
   const [showAddMenu, setShowAddMenu] = useState(false)
@@ -121,6 +130,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           <ChevronDown className="h-3 w-3 shrink-0 text-zinc-500" />
         </button>
 
+        <button
+          type="button"
+          onClick={onOpenSettingsModal}
+          data-no-drag="true"
+          title="设置与 Web Clipper"
+          className="mr-0.5 rounded-md p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
+        >
+          <Settings className="h-3.5 w-3.5" />
+        </button>
+
         <div className="mx-1 h-3.5 w-px bg-white/[0.08]" />
 
         <button
@@ -145,6 +164,26 @@ export const TitleBar: React.FC<TitleBarProps> = ({
           className="rounded-md p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
         >
           <LayoutGrid className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenGraph}
+          data-no-drag="true"
+          title="双链知识图谱"
+          className="rounded-md p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-amber-300"
+        >
+          <Network className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenCanvas}
+          data-no-drag="true"
+          title="无限白板路线图"
+          className="rounded-md p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-amber-300"
+        >
+          <Workflow className="h-3.5 w-3.5" />
         </button>
       </div>
 
@@ -210,6 +249,16 @@ export const TitleBar: React.FC<TitleBarProps> = ({
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenSettingsModal}
+          data-no-drag="true"
+          title="设置与 Web Clipper"
+          className="mr-0.5 rounded-md p-1.5 text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-100"
+        >
+          <Settings className="h-3.5 w-3.5" />
+        </button>
 
         <div className="mx-1 h-3.5 w-px bg-white/[0.08]" />
 

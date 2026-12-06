@@ -345,6 +345,23 @@ impl SearchIndex {
         }
         Ok(out)
     }
+
+    pub fn get_all_links(&self) -> Result<Vec<(String, String)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT source_doc_id, target_name FROM links")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]

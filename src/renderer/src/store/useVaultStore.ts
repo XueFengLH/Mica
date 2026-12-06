@@ -15,6 +15,8 @@ export interface OpenDocOptions {
 interface WorkspaceBridge {
   openDoc: (doc: VaultDocSummary, options?: OpenDocOptions) => void
   openGallery: (options?: OpenDocOptions) => void
+  openGraph: (options?: OpenDocOptions) => void
+  openCanvas: (options?: OpenDocOptions) => void
   closeActivePanel: () => void
   resetWorkspaceForVault: (snapshot: VaultSnapshot) => void
 }
@@ -29,6 +31,7 @@ interface VaultStoreState {
   sidebarVisible: boolean
   showSearchModal: boolean
   showPasteModal: boolean
+  showSettingsModal: boolean
   pasteTargetDir?: string
   networkStats: DocNetworkStats
   isLoading: boolean
@@ -43,6 +46,8 @@ interface VaultStoreState {
   openDoc: (docId: string, options?: OpenDocOptions) => void
   openDocByTarget: (target: string, options?: OpenDocOptions) => void
   openGallery: (options?: OpenDocOptions) => void
+  openGraph: (options?: OpenDocOptions) => void
+  openCanvas: (options?: OpenDocOptions) => void
   closeActivePanel: () => void
   selectVaultDialog: () => Promise<void>
   importFilesDialog: (targetDir?: string) => Promise<void>
@@ -63,6 +68,7 @@ interface VaultStoreState {
   setSidebarVisible: (visible: boolean) => void
   setShowSearchModal: (show: boolean) => void
   setShowPasteModal: (show: boolean) => void
+  setShowSettingsModal: (show: boolean) => void
   openPasteModal: (targetDir?: string) => void
   setPendingSearchHighlight: (val: { docId: string; query: string } | null) => void
   setInfoMessage: (msg: string | null) => void
@@ -105,6 +111,7 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
   sidebarVisible: true,
   showSearchModal: false,
   showPasteModal: false,
+  showSettingsModal: false,
   pasteTargetDir: undefined,
   networkStats: {
     cachedHits: 0,
@@ -180,6 +187,14 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
 
   openGallery: (options) => {
     get().workspaceBridge?.openGallery(options)
+  },
+
+  openGraph: (options) => {
+    get().workspaceBridge?.openGraph(options)
+  },
+
+  openCanvas: (options) => {
+    get().workspaceBridge?.openCanvas(options)
   },
 
   closeActivePanel: () => {
@@ -319,6 +334,7 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
       showPasteModal,
       pasteTargetDir: showPasteModal ? s.pasteTargetDir : undefined
     })),
+  setShowSettingsModal: (showSettingsModal) => set({ showSettingsModal }),
   openPasteModal: (targetDir) =>
     set({ showPasteModal: true, pasteTargetDir: targetDir || undefined }),
   setPendingSearchHighlight: (pendingSearchHighlight) => set({ pendingSearchHighlight }),

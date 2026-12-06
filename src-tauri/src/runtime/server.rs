@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 use url::Url;
 
-use crate::models::{DocKind, DocNetworkStats};
+use crate::models::{DocKind, DocNetworkStats, ImportHtmlPayload};
 use crate::runtime::asset_proxy::{rewrite_html_external_urls, AssetCacheProxy};
 use crate::runtime::bridge_script::{build_bridge_script, inject_bridge_into_html};
 use crate::runtime::jsx_runtime::{
@@ -77,11 +78,15 @@ fn bytes_response(
     resp
 }
 
+pub type ClipperHandler = Arc<dyn Fn(ImportHtmlPayload) -> Result<String, String> + Send + Sync>;
+
 pub struct ServerContext {
     pub docs_by_id: Arc<RwLock<HashMap<String, IndexedDocRecord>>>,
     pub proxy: Arc<Mutex<Option<AssetCacheProxy>>>,
     pub vault_root_provider: Arc<RwLock<Option<PathBuf>>>,
     pub vendor_dir: Option<PathBuf>,
+    pub clipper_token: String,
+    pub clipper_handler: RwLock<Option<ClipperHandler>>,
     pub on_stats: Arc<dyn Fn(DocNetworkStats) + Send + Sync>,
 }
 
@@ -98,14 +103,22 @@ pub fn start_local_server(ctx: Arc<ServerContext>) -> Result<u16, String> {
         let srv = server.clone();
         let ctx_clone = ctx.clone();
         std::thread::spawn(move || {
-            for request in srv.incoming_requests() {
-                let resp = handle_http_request(&request, &ctx_clone);
+            for mut request in srv.incoming_requests() {
+                let resp = handle_http_request(&mut request, &ctx_clone);
                 let _ = request.respond(resp);
             }
         });
     }
 
     Ok(port)
+}
+
+fn extract_header_token(request: &tiny_http::Request) -> Option<String> {
+    request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("X-Mica-Token"))
+        .map(|h| h.value.as_str().trim().to_string())
 }
 
 fn extract_host_doc_id(request: &tiny_http::Request) -> Option<String> {
@@ -124,15 +137,15 @@ fn extract_host_doc_id(request: &tiny_http::Request) -> Option<String> {
 }
 
 fn handle_http_request(
-    request: &tiny_http::Request,
+    request: &mut tiny_http::Request,
     ctx: &ServerContext,
 ) -> Response<std::io::Cursor<Vec<u8>>> {
     if *request.method() == Method::Options {
         return Response::from_data(Vec::new())
             .with_status_code(StatusCode(204))
             .with_header(make_header("Access-Control-Allow-Origin", "*"))
-            .with_header(make_header("Access-Control-Allow-Methods", "GET, OPTIONS"))
-            .with_header(make_header("Access-Control-Allow-Headers", "*"));
+            .with_header(make_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS"))
+            .with_header(make_header("Access-Control-Allow-Headers", "Content-Type, X-Mica-Token"));
     }
 
     let parsed = match Url::parse(&format!("http://localhost{}", request.url())) {
@@ -140,6 +153,62 @@ fn handle_http_request(
         Err(_) => return text_response(400, "Bad URL", "text/plain"),
     };
     let req_path = parsed.path();
+
+    // 0. Controlled local Web Clipper endpoints on 127.0.0.1:<port>/__mica_clipper/*
+    if req_path == "/__mica_clipper/ping" && *request.method() == Method::Get {
+        if extract_header_token(request).as_deref() != Some(ctx.clipper_token.as_str()) {
+            return text_response(401, r#"{"ok":false,"error":"Invalid token"}"#, "application/json; charset=utf-8");
+        }
+        return text_response(
+            200,
+            r#"{"ok":true,"app":"Mica","version":"0.4.0"}"#,
+            "application/json; charset=utf-8",
+        );
+    }
+
+    if req_path == "/__mica_clipper/import" && *request.method() == Method::Post {
+        if extract_header_token(request).as_deref() != Some(ctx.clipper_token.as_str()) {
+            return text_response(401, r#"{"ok":false,"error":"Invalid token"}"#, "application/json; charset=utf-8");
+        }
+        let mut body = Vec::new();
+        if let Err(e) = request.as_reader().take(10 * 1024 * 1024).read_to_end(&mut body) {
+            return text_response(
+                400,
+                &serde_json::json!({ "ok": false, "error": e.to_string() }).to_string(),
+                "application/json; charset=utf-8",
+            );
+        }
+        let payload: ImportHtmlPayload = match serde_json::from_slice(&body) {
+            Ok(p) => p,
+            Err(e) => {
+                return text_response(
+                    400,
+                    &serde_json::json!({ "ok": false, "error": e.to_string() }).to_string(),
+                    "application/json; charset=utf-8",
+                )
+            }
+        };
+        let handler_opt = ctx.clipper_handler.read().ok().and_then(|g| g.clone());
+        let Some(handler) = handler_opt else {
+            return text_response(
+                503,
+                r#"{"ok":false,"error":"Clipper handler not ready"}"#,
+                "application/json; charset=utf-8",
+            );
+        };
+        return match handler(payload) {
+            Ok(doc_id) => text_response(
+                200,
+                &serde_json::json!({ "ok": true, "docId": doc_id }).to_string(),
+                "application/json; charset=utf-8",
+            ),
+            Err(err) => text_response(
+                400,
+                &serde_json::json!({ "ok": false, "error": err }).to_string(),
+                "application/json; charset=utf-8",
+            ),
+        };
+    }
 
     // 1. Thumbnail endpoint on 127.0.0.1:<port>/thumbnail/<docId>.png
     if let Some(filename) = req_path.strip_prefix("/thumbnail/") {

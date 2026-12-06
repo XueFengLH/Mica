@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::models::{
-    AnnotationItem, BacklinkItem, CacheStats, CreateNoteResponse, DocDetailResponse, DocMetaUpdate,
-    DocNetworkStats, DocVersionItem, ExportResult, ImportHtmlPayload, ImportHtmlResponse,
-    NetworkMode, SearchResultItem, VaultSnapshot,
+    AnnotationItem, BacklinkItem, CacheStats, ClipperInfo, CreateNoteResponse, DocDetailResponse,
+    DocMetaUpdate, DocNetworkStats, DocVersionItem, ExportResult, ImportHtmlPayload,
+    ImportHtmlResponse, KnowledgeGraph, NetworkMode, SearchResultItem, VaultSnapshot,
 };
 use crate::vault::manager::VaultManager;
 
@@ -14,6 +14,7 @@ pub struct AppState {
     pub manager: Arc<Mutex<VaultManager>>,
     pub vault_root_provider: Arc<RwLock<Option<PathBuf>>>,
     pub server_port: u16,
+    pub clipper_token: String,
     pub config_path: PathBuf,
 }
 
@@ -524,4 +525,34 @@ pub fn reveal_in_explorer(state: State<'_, AppState>, rel_path: String) -> Resul
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[tauri::command]
+pub fn get_knowledge_graph(state: State<'_, AppState>) -> Result<KnowledgeGraph, String> {
+    let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+    mgr.get_knowledge_graph()
+}
+
+#[tauri::command]
+pub fn load_canvas_board(state: State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
+    let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+    Ok(mgr.load_canvas_board())
+}
+
+#[tauri::command]
+pub fn save_canvas_board(
+    state: State<'_, AppState>,
+    board: serde_json::Value,
+) -> Result<(), String> {
+    let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+    mgr.save_canvas_board(&board)
+}
+
+#[tauri::command]
+pub fn get_clipper_info(state: State<'_, AppState>) -> ClipperInfo {
+    ClipperInfo {
+        port: state.server_port,
+        token: state.clipper_token.clone(),
+        endpoint: format!("http://127.0.0.1:{}/__mica_clipper/import", state.server_port),
+    }
 }

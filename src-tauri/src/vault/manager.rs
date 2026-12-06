@@ -12,9 +12,9 @@ use std::time::Duration;
 use crate::indexer::search_index::{IndexDocumentInput, SearchIndex};
 use crate::models::{
     AnnotationItem, BacklinkItem, CacheStats, CreateNoteResponse, DocDetailResponse, DocKind,
-    DocMetaUpdate, DocNetworkStats, DocVersionItem, ExportResult, ImportHtmlPayload,
-    ImportHtmlResponse, MicaSidecar, NetworkMode, SearchResultItem, VaultDocSummary, VaultFileNode,
-    VaultSnapshot,
+    DocMetaUpdate, DocNetworkStats, DocVersionItem, ExportResult, GraphEdge, GraphNode,
+    ImportHtmlPayload, ImportHtmlResponse, KnowledgeGraph, MicaSidecar, NetworkMode,
+    SearchResultItem, VaultDocSummary, VaultFileNode, VaultSnapshot,
 };
 use crate::runtime::asset_proxy::{AssetCacheProxy, ReqwestAssetFetcher};
 use crate::runtime::jsx_runtime::extract_jsx_title_and_features;
@@ -1114,6 +1114,142 @@ impl VaultManager {
         }
     }
 
+    pub fn get_knowledge_graph(&self) -> Result<KnowledgeGraph, String> {
+        let docs_map = self.docs_by_id.read().map_err(|e| e.to_string())?;
+        let mut records: Vec<&IndexedDocRecord> = docs_map.values().collect();
+        records.sort_by(|a, b| a.summary.title.cmp(&b.summary.title));
+
+        let ext_re = Regex::new(r"(?i)\.(html?|jsx|tsx|md)$").unwrap();
+        let mut target_lookup: HashMap<String, String> = HashMap::new();
+        for rec in &records {
+            let rel_no_ext = ext_re.replace(&rec.rel_path, "").to_lowercase();
+            let name_no_ext = ext_re.replace(&rec.summary.name, "").to_lowercase();
+            target_lookup.insert(rec.rel_path.to_lowercase(), rec.doc_id.clone());
+            target_lookup.insert(rel_no_ext, rec.doc_id.clone());
+            target_lookup
+                .entry(name_no_ext)
+                .or_insert_with(|| rec.doc_id.clone());
+            target_lookup
+                .entry(rec.summary.title.trim().to_lowercase())
+                .or_insert_with(|| rec.doc_id.clone());
+        }
+
+        let mut edges: Vec<GraphEdge> = Vec::new();
+        let mut seen_pair_wikilink: HashSet<(String, String)> = HashSet::new();
+        let mut seen_undirected: HashSet<(String, String)> = HashSet::new();
+        let mut degree_map: HashMap<String, usize> = HashMap::new();
+
+        if let Some(idx) = self.index.as_ref() {
+            if let Ok(raw_links) = idx.get_all_links() {
+                for (src_id, target_name) in raw_links {
+                    if !docs_map.contains_key(&src_id) {
+                        continue;
+                    }
+                    let key = ext_re.replace(target_name.trim(), "").to_lowercase();
+                    if let Some(dst_id) = target_lookup.get(&key) {
+                        if *dst_id == src_id {
+                            continue;
+                        }
+                        if seen_pair_wikilink.insert((src_id.clone(), dst_id.clone())) {
+                            let pair = if src_id < *dst_id {
+                                (src_id.clone(), dst_id.clone())
+                            } else {
+                                (dst_id.clone(), src_id.clone())
+                            };
+                            seen_undirected.insert(pair);
+                            *degree_map.entry(src_id.clone()).or_insert(0) += 1;
+                            *degree_map.entry(dst_id.clone()).or_insert(0) += 1;
+                            edges.push(GraphEdge {
+                                source: src_id,
+                                target: dst_id.clone(),
+                                kind: "wikilink".to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        for i in 0..records.len() {
+            if records[i].summary.tags.is_empty() {
+                continue;
+            }
+            let tags_i: HashSet<String> = records[i]
+                .summary
+                .tags
+                .iter()
+                .map(|t| t.split('/').next().unwrap_or(t).to_lowercase())
+                .collect();
+            for j in (i + 1)..records.len() {
+                if records[j].summary.tags.is_empty() {
+                    continue;
+                }
+                let shares_tag = records[j].summary.tags.iter().any(|t| {
+                    let top = t.split('/').next().unwrap_or(t).to_lowercase();
+                    tags_i.contains(&top)
+                });
+                if !shares_tag {
+                    continue;
+                }
+                let a = &records[i].doc_id;
+                let b = &records[j].doc_id;
+                let pair = if a < b {
+                    (a.clone(), b.clone())
+                } else {
+                    (b.clone(), a.clone())
+                };
+                if seen_undirected.insert(pair) {
+                    *degree_map.entry(a.clone()).or_insert(0) += 1;
+                    *degree_map.entry(b.clone()).or_insert(0) += 1;
+                    edges.push(GraphEdge {
+                        source: a.clone(),
+                        target: b.clone(),
+                        kind: "shared-tag".to_string(),
+                    });
+                }
+            }
+        }
+
+        let nodes = records
+            .into_iter()
+            .map(|rec| {
+                let folder = Path::new(&rec.rel_path)
+                    .parent()
+                    .map(|p| p.to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_default();
+                GraphNode {
+                    id: rec.doc_id.clone(),
+                    title: rec.summary.title.clone(),
+                    rel_path: rec.rel_path.clone(),
+                    kind: rec.kind,
+                    folder,
+                    tags: rec.summary.tags.clone(),
+                    thumbnail_url: rec.summary.thumbnail_url.clone(),
+                    degree: *degree_map.get(&rec.doc_id).unwrap_or(&0),
+                }
+            })
+            .collect();
+
+        Ok(KnowledgeGraph { nodes, edges })
+    }
+
+    pub fn load_canvas_board(&self) -> Option<serde_json::Value> {
+        let root = self.vault_root.as_ref()?;
+        let board_path = root.join(".mica").join("canvas").join("roadmap.json");
+        fs::read_to_string(board_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+    }
+
+    pub fn save_canvas_board(&self, board: &serde_json::Value) -> Result<(), String> {
+        let Some(root) = self.vault_root.as_ref() else {
+            return Ok(());
+        };
+        let board_path = root.join(".mica").join("canvas").join("roadmap.json");
+        let json = serde_json::to_string_pretty(board).map_err(|e| e.to_string())?;
+        atomic_write(&board_path, json.as_bytes())
+    }
+
     pub fn save_doc_state(
         &mut self,
         doc_id: &str,
@@ -1867,5 +2003,46 @@ mod tests {
         let cleared = mgr.clear_asset_cache().unwrap();
         assert_eq!(cleared.file_count, 0);
         assert_eq!(cleared.total_bytes, 0);
+    }
+
+    #[test]
+    fn knowledge_graph_and_canvas_board_work() {
+        let dir = tempdir().unwrap();
+        let vault = dir.path();
+
+        let mut mgr = make_manager();
+        mgr.open(vault).unwrap();
+
+        let imp = mgr
+            .import_html(&ImportHtmlPayload {
+                html: "<html><head><title>神经网络可视化</title></head><body><h1>NN</h1></body></html>".into(),
+                filename: Some("nn-demo".into()),
+                target_dir: Some("AI与深度学习".into()),
+                prompt: None,
+                source_model: Some("Claude".into()),
+                tags: Some(vec!["AI/基础".into()]),
+                format: None,
+            })
+            .unwrap();
+        let nn_id = imp.doc_id;
+
+        let note = mgr.create_markdown_note(None, "总纲").unwrap();
+        mgr.write_note(&note.doc_id, "# 总纲\n\n参考 [[nn-demo]] 学习。\n#AI/进阶")
+            .unwrap();
+
+        let graph = mgr.get_knowledge_graph().unwrap();
+        assert_eq!(graph.nodes.len(), 2);
+        assert!(graph
+            .edges
+            .iter()
+            .any(|e| e.source == note.doc_id && e.target == nn_id && e.kind == "wikilink"));
+
+        let board = serde_json::json!({
+            "cards": [{ "id": "c1", "type": "note", "text": "学习起点", "x": 100, "y": 120 }],
+            "edges": []
+        });
+        mgr.save_canvas_board(&board).unwrap();
+        let loaded = mgr.load_canvas_board().expect("canvas board should load");
+        assert_eq!(loaded["cards"][0]["text"], "学习起点");
     }
 }

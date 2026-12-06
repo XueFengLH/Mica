@@ -18,7 +18,26 @@ export default defineConfig({
   },
   build: {
     outDir: resolve('dist'),
-    emptyOutDir: true
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/@codemirror') || id.includes('node_modules/@lezer')) {
+            return 'vendor-codemirror'
+          }
+          if (id.includes('node_modules/dockview')) {
+            return 'vendor-dockview'
+          }
+          if (id.includes('node_modules/lucide-react')) {
+            return 'vendor-icons'
+          }
+          if (id.includes('node_modules/react') || id.includes('node_modules/zustand')) {
+            return 'vendor-react'
+          }
+          return undefined
+        }
+      }
+    }
   },
   plugins: [react(), tailwindcss()]
 })

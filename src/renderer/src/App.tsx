@@ -19,6 +19,38 @@ import { DocumentTabPane } from './components/DocumentTabPane'
 import { SearchModal } from './components/SearchModal'
 import { PasteImportModal } from './components/PasteImportModal'
 
+const LazyGraphTabPane = React.lazy(() =>
+  import('./components/GraphView').then((m) => ({ default: m.GraphTabPane }))
+)
+const LazyCanvasTabPane = React.lazy(() =>
+  import('./components/CanvasView').then((m) => ({ default: m.CanvasTabPane }))
+)
+const LazySettingsModal = React.lazy(() => import('./components/SettingsModal'))
+
+const GraphPaneWrapper: React.FC<IDockviewPanelProps> = () => (
+  <React.Suspense
+    fallback={
+      <div className="flex h-full items-center justify-center bg-[#16161a] text-xs text-zinc-500">
+        正在加载知识图谱...
+      </div>
+    }
+  >
+    <LazyGraphTabPane />
+  </React.Suspense>
+)
+
+const CanvasPaneWrapper: React.FC<IDockviewPanelProps> = () => (
+  <React.Suspense
+    fallback={
+      <div className="flex h-full items-center justify-center bg-[#16161a] text-xs text-zinc-500">
+        正在加载无限白板...
+      </div>
+    }
+  >
+    <LazyCanvasTabPane />
+  </React.Suspense>
+)
+
 function findInitialDoc(docs: VaultDocSummary[]): VaultDocSummary | undefined {
   return docs.find((d) => d.kind === 'html' || d.kind === 'jsx') ?? docs[0]
 }
@@ -63,6 +95,7 @@ export const App: React.FC = () => {
     sidebarVisible,
     showSearchModal,
     showPasteModal,
+    showSettingsModal,
     pasteTargetDir,
     isLoading,
     errorMessage,
@@ -72,6 +105,8 @@ export const App: React.FC = () => {
     setActiveDocId,
     openDoc,
     openGallery,
+    openGraph,
+    openCanvas,
     closeActivePanel,
     selectVaultDialog,
     importFilesDialog,
@@ -88,6 +123,7 @@ export const App: React.FC = () => {
     setSidebarVisible,
     setShowSearchModal,
     setShowPasteModal,
+    setShowSettingsModal,
     openPasteModal,
     setPendingSearchHighlight,
     setInfoMessage,
@@ -104,7 +140,9 @@ export const App: React.FC = () => {
   const components = useMemo(
     () => ({
       document: DocumentTabPane as React.FunctionComponent<IDockviewPanelProps>,
-      gallery: GalleryTabPane as React.FunctionComponent<IDockviewPanelProps>
+      gallery: GalleryTabPane as React.FunctionComponent<IDockviewPanelProps>,
+      graph: GraphPaneWrapper,
+      canvas: CanvasPaneWrapper
     }),
     []
   )
@@ -159,6 +197,44 @@ export const App: React.FC = () => {
     })
   }, [])
 
+  const openGraphInDockview = useCallback((options?: OpenDocOptions) => {
+    const api = dockApiRef.current
+    if (!api) return
+    const existing = api.getPanel('graph')
+    if (existing) {
+      existing.api.setActive()
+      return
+    }
+    const activeGroup = api.activeGroup
+    api.addPanel({
+      id: 'graph',
+      component: 'graph',
+      title: '知识图谱',
+      ...(options?.splitRight && activeGroup
+        ? { position: { referenceGroup: activeGroup, direction: 'right' } }
+        : {})
+    })
+  }, [])
+
+  const openCanvasInDockview = useCallback((options?: OpenDocOptions) => {
+    const api = dockApiRef.current
+    if (!api) return
+    const existing = api.getPanel('canvas')
+    if (existing) {
+      existing.api.setActive()
+      return
+    }
+    const activeGroup = api.activeGroup
+    api.addPanel({
+      id: 'canvas',
+      component: 'canvas',
+      title: '学习路线图',
+      ...(options?.splitRight && activeGroup
+        ? { position: { referenceGroup: activeGroup, direction: 'right' } }
+        : {})
+    })
+  }, [])
+
   const closeActiveDockviewPanel = useCallback(() => {
     const api = dockApiRef.current
     if (!api) return
@@ -182,6 +258,8 @@ export const App: React.FC = () => {
     registerWorkspaceBridge({
       openDoc: openDocInDockview,
       openGallery: openGalleryInDockview,
+      openGraph: openGraphInDockview,
+      openCanvas: openCanvasInDockview,
       closeActivePanel: closeActiveDockviewPanel,
       resetWorkspaceForVault
     })
@@ -190,6 +268,8 @@ export const App: React.FC = () => {
     registerWorkspaceBridge,
     openDocInDockview,
     openGalleryInDockview,
+    openGraphInDockview,
+    openCanvasInDockview,
     closeActiveDockviewPanel,
     resetWorkspaceForVault
   ])
@@ -339,7 +419,7 @@ export const App: React.FC = () => {
       const saved = (await window.mica.loadWorkspaceLayout()) as SerializedDockview | null
       if (saved && saved.panels && Object.keys(saved.panels).length > 0) {
         const hasAnyValid = Object.keys(saved.panels).some((id) => {
-          if (id === 'gallery') return true
+          if (id === 'gallery' || id === 'graph' || id === 'canvas') return true
           if (id.startsWith('doc:')) return validDocIds.has(id.slice(4))
           return false
         })
@@ -399,9 +479,12 @@ export const App: React.FC = () => {
         onToggleSidebar={() => setSidebarVisible(!sidebarVisible)}
         onOpenVaultDialog={() => void selectVaultDialog()}
         onOpenGallery={() => openGallery()}
+        onOpenGraph={() => openGraph()}
+        onOpenCanvas={() => openCanvas()}
         onOpenSearchModal={() => setShowSearchModal(true)}
         onOpenPasteModal={() => setShowPasteModal(true)}
         onImportFilesDialog={() => void importFilesDialog()}
+        onOpenSettingsModal={() => setShowSettingsModal(true)}
       />
 
       {/* Main Workspace Area */}
@@ -502,6 +585,15 @@ export const App: React.FC = () => {
         onClose={() => setShowPasteModal(false)}
         onImport={importHtmlSource}
       />
+
+      {showSettingsModal && (
+        <React.Suspense fallback={null}>
+          <LazySettingsModal
+            open={showSettingsModal}
+            onClose={() => setShowSettingsModal(false)}
+          />
+        </React.Suspense>
+      )}
     </div>
   )
 }

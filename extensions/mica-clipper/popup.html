@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>Mica Web Clipper</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 360px;
+      background: #121215;
+      color: #f4f4f5;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 12px;
+      padding: 12px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    .brand { font-weight: 600; font-size: 13px; color: #fbbf24; }
+    .row { display: flex; gap: 6px; margin-bottom: 8px; }
+    label { display: block; font-size: 11px; color: #a1a1aa; margin-bottom: 3px; }
+    input, textarea, select {
+      width: 100%;
+      background: #1c1c21;
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 6px;
+      color: #f4f4f5;
+      padding: 6px 8px;
+      font-size: 12px;
+      font-family: inherit;
+    }
+    textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 11px; }
+    button {
+      border: 0;
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      font-weight: 500;
+    }
+    .btn-ghost { background: rgba(255,255,255,0.08); color: #e4e4e7; }
+    .btn-ghost:hover { background: rgba(255,255,255,0.14); }
+    .btn-primary { width: 100%; background: #fbbf24; color: #09090b; font-weight: 600; }
+    .btn-primary:hover { background: #fcd34d; }
+    .status {
+      margin-top: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      display: none;
+    }
+    .status.ok { display: block; background: rgba(16,185,129,0.14); color: #6ee7b7; }
+    .status.err { display: block; background: rgba(244,63,94,0.14); color: #fda4af; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <span class="brand">Mica Web Clipper</span>
+    <button id="testBtn" class="btn-ghost" type="button">测试连接</button>
+  </div>
+
+  <div class="row">
+    <div style="flex: 0 0 92px;">
+      <label for="portInput">本地端口</label>
+      <input id="portInput" type="number" placeholder="如 54321" />
+    </div>
+    <div style="flex: 1;">
+      <label for="tokenInput">授权 Token（在 Mica 设置中复制）</label>
+      <input id="tokenInput" type="password" placeholder="粘贴 Clipper Token" />
+    </div>
+  </div>
+
+  <div class="row">
+    <button id="extractCodeBtn" class="btn-ghost" style="flex: 1;" type="button">提取页面最新代码块</button>
+    <button id="extractPageBtn" class="btn-ghost" style="flex: 1;" type="button">采集整页 HTML</button>
+  </div>
+
+  <div style="margin-bottom: 8px;">
+    <label for="sourceInput">源码内容</label>
+    <textarea id="sourceInput" rows="5" placeholder="点击上方提取按钮或手动粘贴 HTML / React TSX..."></textarea>
+  </div>
+
+  <div class="row">
+    <div style="flex: 1;">
+      <label for="filenameInput">标题 / 文件名（可选）</label>
+      <input id="filenameInput" type="text" placeholder="自动从源码识别" />
+    </div>
+    <div style="flex: 0 0 96px;">
+      <label for="modelInput">来源模型</label>
+      <select id="modelInput">
+        <option value="Claude">Claude</option>
+        <option value="Gemini">Gemini</option>
+        <option value="ChatGPT">ChatGPT</option>
+        <option value="Web">Web 网页</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="row">
+    <div style="flex: 1;">
+      <label for="dirInput">目标文件夹（可选）</label>
+      <input id="dirInput" type="text" placeholder="例如：AI与深度学习" />
+    </div>
+    <div style="flex: 1;">
+      <label for="tagsInput">标签（逗号分隔）</label>
+      <input id="tagsInput" type="text" placeholder="例如：AI/演示, 可视化" />
+    </div>
+  </div>
+
+  <div style="margin-bottom: 10px;">
+    <label for="promptInput">原始 Prompt 记录（可选）</label>
+    <input id="promptInput" type="text" placeholder="记录生成该交互页的提问词..." />
+  </div>
+
+  <button id="sendBtn" class="btn-primary" type="button">一键归档到 Mica</button>
+  <div id="statusBox" class="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

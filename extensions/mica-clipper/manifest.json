@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Mica Web Clipper — 云母交互资料采集助手",
+  "version": "0.4.0",
+  "description": "从 Claude / Gemini / ChatGPT 或任意网页一键提取 HTML / React TSX 代码并附带 Prompt 归档至本地 Mica 知识库。",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "action": {
+    "default_title": "采集到 Mica",
+    "default_popup": "popup.html"
+  }
+}

@@ -6,12 +6,14 @@ import type {
   AnnotationItem,
   BacklinkItem,
   CacheStats,
+  ClipperInfo,
   DocDetailResponse,
   DocMetaUpdate,
   DocNetworkStats,
   DocVersionItem,
   ExportResult,
   ImportHtmlPayload,
+  KnowledgeGraph,
   NetworkMode,
   SearchResultItem,
   VaultSnapshot
@@ -56,6 +58,10 @@ export interface MicaApi {
   getCacheStats: () => Promise<CacheStats>
   clearAssetCache: () => Promise<CacheStats>
   revealInExplorer: (relPath: string) => Promise<void>
+  getKnowledgeGraph: () => Promise<KnowledgeGraph>
+  loadCanvasBoard: () => Promise<unknown | null>
+  saveCanvasBoard: (board: unknown) => Promise<void>
+  getClipperInfo: () => Promise<ClipperInfo>
   updateRenderedText: (docId: string, text: string) => Promise<void>
   readNote: (docId: string) => Promise<string>
   writeNote: (docId: string, content: string) => Promise<void>
@@ -184,6 +190,10 @@ export function initMicaApi(): void {
     getCacheStats: () => invoke<CacheStats>('get_cache_stats'),
     clearAssetCache: () => invoke<CacheStats>('clear_asset_cache'),
     revealInExplorer: (relPath) => invoke<void>('reveal_in_explorer', { relPath }),
+    getKnowledgeGraph: () => invoke<KnowledgeGraph>('get_knowledge_graph'),
+    loadCanvasBoard: () => invoke<unknown | null>('load_canvas_board'),
+    saveCanvasBoard: (board) => invoke<void>('save_canvas_board', { board }),
+    getClipperInfo: () => invoke<ClipperInfo>('get_clipper_info'),
     updateRenderedText: (docId, text) =>
       invoke<void>('update_rendered_text', { docId, text }),
     readNote: (docId) => invoke<string>('read_note', { docId }),
