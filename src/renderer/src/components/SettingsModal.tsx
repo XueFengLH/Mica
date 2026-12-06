@@ -8,7 +8,7 @@ interface SettingsModalProps {
   onClose: () => void
 }
 
-const APP_VERSION = '0.4.0'
+const APP_VERSION = '0.4.1'
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
