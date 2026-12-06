@@ -37,9 +37,9 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
-    "resources": [
-      "../resources/jsx-vendor/*",
-      "../sample-vault/*"
-    ]
+    "resources": {
+      "../resources/jsx-vendor": "resources/jsx-vendor",
+      "../sample-vault": "sample-vault"
+    }
   }
 }

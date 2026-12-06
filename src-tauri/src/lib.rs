@@ -50,6 +50,36 @@ fn read_last_vault_path(config_path: &Path) -> Option<PathBuf> {
     }
 }
 
+fn is_dir_writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".mica_write_probe_{}", std::process::id()));
+    match fs::OpenOptions::new().create(true).write(true).open(&probe) {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if name.to_string_lossy() == ".mica" {
+            continue;
+        }
+        let src_path = entry.path();
+        let dst_path = dst.join(name);
+        if src_path.is_dir() {
+            copy_dir_recursive(&src_path, &dst_path)?;
+        } else if src_path.is_file() && !dst_path.exists() {
+            fs::copy(&src_path, &dst_path)?;
+        }
+    }
+    Ok(())
+}
+
 fn resolve_default_vault_path(app: &tauri::App) -> PathBuf {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Ok(exe_path) = std::env::current_exe() {
@@ -69,16 +99,23 @@ fn resolve_default_vault_path(app: &tauri::App) -> PathBuf {
             candidates.push(parent.join("sample-vault"));
         }
     }
-    for cand in candidates {
-        if cand.is_dir() {
-            return cand;
-        }
-    }
+
     let fallback = app
         .path()
         .document_dir()
         .unwrap_or_else(|_| PathBuf::from("."))
         .join("MicaVault");
+
+    for cand in candidates {
+        if cand.is_dir() {
+            if is_dir_writable(&cand) {
+                return cand;
+            }
+            let _ = copy_dir_recursive(&cand, &fallback);
+            return fallback;
+        }
+    }
+
     let _ = fs::create_dir_all(&fallback);
     fallback
 }
