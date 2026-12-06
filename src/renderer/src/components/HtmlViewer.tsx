@@ -2,9 +2,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
   Atom,
+  BookmarkPlus,
+  Code2,
   ExternalLink,
   FileCode2,
+  Highlighter,
   ListTree,
+  MessageSquarePlus,
   MoreHorizontal,
   RefreshCw,
   ShieldCheck,
@@ -13,12 +17,15 @@ import {
   WifiOff
 } from 'lucide-react'
 import type {
+  AnnotationItem,
   DarkModePreference,
   DocDetailResponse,
   DocNetworkStats,
   HeadingItem,
-  NetworkMode
+  NetworkMode,
+  TextQuoteSelector
 } from '../../../shared/types'
+import { ANNOTATION_COLORS, type AnnotationColor } from './AnnotationsPanel'
 
 interface HtmlViewerProps {
   detail: DocDetailResponse
@@ -27,15 +34,28 @@ interface HtmlViewerProps {
   networkStats: DocNetworkStats
   showOutline: boolean
   showNotePane: boolean
+  showAnnotations: boolean
+  showSourcePane: boolean
+  annotations: AnnotationItem[]
+  reloadTrigger?: number
   onToggleOutline: () => void
   onToggleNotePane: () => void
+  onToggleAnnotations: () => void
+  onToggleSourcePane: () => void
   onSetNetworkMode: (mode: NetworkMode) => void
   onUpdateDarkMode: (mode: DarkModePreference) => void
   onUpdateTags: (tags: string[]) => void
   onHeadingsChange: (headings: HeadingItem[]) => void
+  onCreateHighlight: (
+    selector: TextQuoteSelector,
+    color: AnnotationColor,
+    options?: { openPanel?: boolean }
+  ) => void
+  onExcerptQuote: (selector: TextQuoteSelector) => void
   onExportHtml: () => void
   onExportZip: () => void
   scrollTargetRef: React.MutableRefObject<((index: number) => void) | null>
+  scrollAnnotationRef: React.MutableRefObject<((id: string) => void) | null>
 }
 
 const ZOOM_OPTIONS = [75, 90, 100, 125] as const
@@ -59,17 +79,27 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   networkStats,
   showOutline,
   showNotePane,
+  showAnnotations,
+  showSourcePane,
+  annotations,
+  reloadTrigger = 0,
   onToggleOutline,
   onToggleNotePane,
+  onToggleAnnotations,
+  onToggleSourcePane,
   onSetNetworkMode,
   onUpdateDarkMode,
   onUpdateTags,
   onHeadingsChange,
+  onCreateHighlight,
+  onExcerptQuote,
   onExportHtml,
   onExportZip,
-  scrollTargetRef
+  scrollTargetRef,
+  scrollAnnotationRef
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
+  const viewerBoxRef = useRef<HTMLDivElement | null>(null)
   const networkRef = useRef<HTMLDivElement | null>(null)
   const moreRef = useRef<HTMLDivElement | null>(null)
 
@@ -78,6 +108,11 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   const [showNetworkPopover, setShowNetworkPopover] = useState(false)
   const [showMoreMenu, setShowMoreMenu] = useState(false)
   const [tagDraft, setTagDraft] = useState('')
+  const [selectionState, setSelectionState] = useState<{
+    selector: TextQuoteSelector
+    left: number
+    top: number
+  } | null>(null)
 
   const doc = detail.doc
   const darkMode = detail.sidecar?.darkMode ?? doc.darkMode ?? 'original'
@@ -125,11 +160,25 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
   }
 
   useEffect(() => {
+    setSelectionState(null)
+  }, [doc.docId, reloadNonce])
+
+  useEffect(() => {
+    if (reloadTrigger > 0) {
+      setReloadNonce((n) => n + 1)
+    }
+  }, [reloadTrigger])
+
+  useEffect(() => {
     scrollTargetRef.current = (index: number) => {
       postToIframe('scroll-to-heading', { index })
     }
+    scrollAnnotationRef.current = (id: string) => {
+      postToIframe('scroll-to-annotation', { id })
+    }
     return () => {
       scrollTargetRef.current = null
+      scrollAnnotationRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.docId, bridgeToken])
@@ -143,6 +192,11 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
     postToIframe('set-dark-mode', { darkMode })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [darkMode, doc.docId, bridgeToken])
+
+  useEffect(() => {
+    postToIframe('set-annotations', { annotations })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [annotations, doc.docId, bridgeToken])
 
   useEffect(() => {
     if (!docOrigin) return
@@ -163,6 +217,29 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
         window.mica.saveDocState(doc.docId, data.payload.state)
       } else if (data.type === 'rendered-text' && typeof data.payload?.text === 'string') {
         window.mica.updateRenderedText(doc.docId, data.payload.text)
+      } else if (data.type === 'selection-change' && data.payload?.selector && data.payload?.rect) {
+        const boxWidth = viewerBoxRef.current?.clientWidth ?? 800
+        const boxHeight = viewerBoxRef.current?.clientHeight ?? 600
+        const r = data.payload.rect as {
+          left: number
+          top: number
+          bottom: number
+          width: number
+        }
+        const barWidth = 248
+        const centerX = r.left + r.width / 2
+        const left = Math.max(12, Math.min(centerX - barWidth / 2, boxWidth - barWidth - 12))
+        const top =
+          r.top > 54
+            ? Math.max(8, r.top - 42)
+            : Math.min(boxHeight - 44, Math.max(8, r.bottom + 8))
+        setSelectionState({
+          selector: data.payload.selector as TextQuoteSelector,
+          left,
+          top
+        })
+      } else if (data.type === 'selection-clear') {
+        setSelectionState(null)
       }
     }
 
@@ -289,7 +366,26 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
             <ListTree className="h-3.5 w-3.5" />
           </button>
 
-          {/* 3. Companion Note Toggle */}
+          {/* 3. Annotations Toggle */}
+          <button
+            type="button"
+            onClick={onToggleAnnotations}
+            title="划词高亮与批注"
+            className={`relative flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] transition hover:bg-white/[0.06] ${
+              showAnnotations
+                ? 'bg-white/[0.08] text-amber-300'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Highlighter className="h-3.5 w-3.5" />
+            {annotations.length > 0 && (
+              <span className="rounded bg-amber-400/20 px-1 text-[10px] text-amber-300 tabular-nums">
+                {annotations.length}
+              </span>
+            )}
+          </button>
+
+          {/* 4. Companion Note Toggle */}
           <button
             type="button"
             onClick={onToggleNotePane}
@@ -302,6 +398,21 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
           >
             <StickyNote className="h-3.5 w-3.5" />
             <span className="hidden md:inline">笔记</span>
+          </button>
+
+          {/* 5. Live Source Edit Toggle */}
+          <button
+            type="button"
+            onClick={onToggleSourcePane}
+            title="源码热修分屏"
+            className={`flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] transition hover:bg-white/[0.06] ${
+              showSourcePane
+                ? 'bg-white/[0.08] text-sky-300'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }`}
+          >
+            <Code2 className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">源码</span>
           </button>
 
           {/* 4. More Menu (Theme, Zoom, Tags, Reload, External, Export) */}
@@ -458,7 +569,7 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
       </div>
 
       {/* Sandboxed HTML / JSX Iframe */}
-      <div className="relative min-h-0 flex-1 bg-white">
+      <div ref={viewerBoxRef} className="relative min-h-0 flex-1 bg-white">
         {iframeSrc ? (
           <iframe
             key={`${doc.docId}-${reloadNonce}-${serverPort}`}
@@ -469,12 +580,63 @@ export const HtmlViewer: React.FC<HtmlViewerProps> = ({
             onLoad={() => {
               postToIframe('set-zoom', { zoom })
               postToIframe('set-dark-mode', { darkMode })
+              postToIframe('set-annotations', { annotations })
             }}
             className="h-full w-full border-0"
           />
         ) : (
           <div className="flex h-full items-center justify-center bg-[#16161a] text-xs text-zinc-500">
             正在连接本地沙箱服务...
+          </div>
+        )}
+
+        {/* Non-intrusive Selection Highlight Toolbar */}
+        {selectionState && (
+          <div
+            style={{ left: selectionState.left, top: selectionState.top }}
+            onMouseDown={(e) => e.preventDefault()}
+            className="absolute z-30 flex items-center gap-1.5 rounded-full border border-white/[0.12] bg-[#1c1c21]/95 px-2.5 py-1.5 text-xs text-zinc-200 shadow-2xl backdrop-blur-xs"
+          >
+            <div className="flex items-center gap-1 pr-1">
+              {ANNOTATION_COLORS.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => {
+                    onCreateHighlight(selectionState.selector, c.key)
+                    setSelectionState(null)
+                    postToIframe('clear-selection', {})
+                  }}
+                  title={`高亮（${c.label}）`}
+                  className={`h-3.5 w-3.5 rounded-full ${c.dotClass} transition hover:scale-110`}
+                />
+              ))}
+            </div>
+            <span className="h-3.5 w-px bg-white/[0.1]" />
+            <button
+              type="button"
+              onClick={() => {
+                onCreateHighlight(selectionState.selector, 'yellow', { openPanel: true })
+                setSelectionState(null)
+                postToIframe('clear-selection', {})
+              }}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-amber-300 hover:bg-white/[0.08]"
+            >
+              <MessageSquarePlus className="h-3 w-3" />
+              <span>批注</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onExcerptQuote(selectionState.selector)
+                setSelectionState(null)
+                postToIframe('clear-selection', {})
+              }}
+              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] text-emerald-300 hover:bg-white/[0.08]"
+            >
+              <BookmarkPlus className="h-3 w-3" />
+              <span>摘录</span>
+            </button>
           </div>
         )}
       </div>

@@ -49,7 +49,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ github.ref_name }}"
-          if (-not $tag -or $tag -eq "main") { $tag = "v0.1.0" }
+          if (-not $tag -or $tag -eq "main") { $tag = "v0.2.0" }
           Copy-Item "src-tauri/target/release/mica.exe" "Mica-$tag-windows-x64-standalone.exe" -Force
           $stage = "release-portable/Mica-$tag-windows-x64-portable"
           New-Item -ItemType Directory -Force -Path "$stage/resources/jsx-vendor" | Out-Null
@@ -67,6 +67,11 @@ jobs:
             ## Mica（云母）${{ github.ref_name }}
 
             面向 AI 生成交互式 HTML / React TSX Artifact 与 Markdown 的本地优先知识库（Tauri 2.x + Rust）。
+
+            ### 本版核心新增（v0.2.0）
+            - **非侵入划词高亮与行内批注**：基于 `CSS.highlights` + W3C `TextQuoteSelector` 实现零 DOM 污染划词多色高亮、批注面板、定位闪烁、全文检索及一键摘录到伴随笔记。
+            - **源码热修分屏**：内置 CodeMirror 源码编辑器，`Ctrl+S` 保存即时刷新沙箱预览，快速修复 AI 页面小问题。
+            - **Markdown 渲染预览与 `[[` 双链自动补全**：伴随笔记与独立 Markdown 支持编辑 / 分屏 / 阅读视图切换，输入 `[[` 智能补全库内文档。
 
             ### 下载文件说明
             - **`Mica-*-windows-x64-standalone.exe`**：纯单文件免安装版（已内置 React 运行时，下载后直接双击即可使用）

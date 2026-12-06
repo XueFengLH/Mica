@@ -210,6 +210,9 @@ pub fn run() {
             commands::rename_item,
             commands::move_item,
             commands::delete_item,
+            commands::save_doc_annotations,
+            commands::read_doc_source,
+            commands::write_doc_source,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

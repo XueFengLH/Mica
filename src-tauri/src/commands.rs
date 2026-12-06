@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::models::{
-    BacklinkItem, CreateNoteResponse, DocDetailResponse, DocMetaUpdate, DocNetworkStats,
-    ExportResult, ImportHtmlPayload, ImportHtmlResponse, NetworkMode, SearchResultItem,
-    VaultSnapshot,
+    AnnotationItem, BacklinkItem, CreateNoteResponse, DocDetailResponse, DocMetaUpdate,
+    DocNetworkStats, ExportResult, ImportHtmlPayload, ImportHtmlResponse, NetworkMode,
+    SearchResultItem, VaultSnapshot,
 };
 use crate::vault::manager::VaultManager;
 
@@ -341,4 +341,48 @@ pub fn delete_item(
     };
     emit_vault_changed(&app, &snap);
     Ok(snap)
+}
+
+#[tauri::command]
+pub fn save_doc_annotations(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    doc_id: String,
+    annotations: Vec<AnnotationItem>,
+) -> Result<Option<DocDetailResponse>, String> {
+    let (detail, snap_opt) = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        let d = mgr.save_doc_annotations(&doc_id, annotations)?;
+        let s = mgr.get_snapshot().ok();
+        (d, s)
+    };
+    if let Some(snap) = snap_opt {
+        emit_vault_changed(&app, &snap);
+    }
+    Ok(detail)
+}
+
+#[tauri::command]
+pub fn read_doc_source(state: State<'_, AppState>, doc_id: String) -> Result<String, String> {
+    let mgr = state.manager.lock().map_err(|e| e.to_string())?;
+    mgr.read_doc_source(&doc_id)
+}
+
+#[tauri::command]
+pub fn write_doc_source(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    doc_id: String,
+    content: String,
+) -> Result<Option<DocDetailResponse>, String> {
+    let (detail, snap_opt) = {
+        let mut mgr = state.manager.lock().map_err(|e| e.to_string())?;
+        let d = mgr.write_doc_source(&doc_id, &content)?;
+        let s = mgr.get_snapshot().ok();
+        (d, s)
+    };
+    if let Some(snap) = snap_opt {
+        emit_vault_changed(&app, &snap);
+    }
+    Ok(detail)
 }

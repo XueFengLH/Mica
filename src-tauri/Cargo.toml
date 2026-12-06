@@ -1,6 +1,6 @@
 [package]
 name = "mica"
-version = "0.1.0"
+version = "0.2.0"
 description = "Mica (云母) — Local-first interactive HTML & React Artifact knowledge vault"
 authors = ["XueFengLH"]
 edition = "2021"

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use regex::Regex;
 use serde::Serialize;
 
-use crate::models::DarkModePreference;
+use crate::models::{AnnotationItem, DarkModePreference};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -11,6 +11,7 @@ struct BridgeInitConfig<'a> {
     token: &'a str,
     initial_state: &'a HashMap<String, String>,
     dark_mode: &'a str,
+    initial_annotations: &'a [AnnotationItem],
 }
 
 pub fn build_bridge_script(
@@ -18,12 +19,14 @@ pub fn build_bridge_script(
     token: &str,
     initial_state: &HashMap<String, String>,
     dark_mode: DarkModePreference,
+    initial_annotations: &[AnnotationItem],
 ) -> String {
     let cfg = BridgeInitConfig {
         doc_id,
         token,
         initial_state,
         dark_mode: dark_mode.as_str(),
+        initial_annotations,
     };
     let serialized = serde_json::to_string(&cfg)
         .unwrap_or_else(|_| "{}".to_string())
@@ -209,15 +212,218 @@ pub fn build_bridge_script(
     }}
   }}
 
+  var currentAnnotations = Array.isArray(CONFIG.initialAnnotations) ? CONFIG.initialAnnotations.slice() : [];
+  var annotationRangeById = Object.create(null);
+  var focusTimer = null;
+
   function initCustomHighlightHook() {{
     if (typeof CSS !== 'undefined' && 'highlights' in CSS) {{
       var root = document.head || document.documentElement;
-      if (!root) return;
+      if (!root || document.getElementById('__mica_highlight_style__')) return;
       var hlStyle = document.createElement('style');
       hlStyle.id = '__mica_highlight_style__';
-      hlStyle.textContent = '::highlight(mica-yellow) {{ background-color: rgba(250, 204, 21, 0.35); }}';
+      hlStyle.textContent = [
+        '::highlight(mica-yellow) {{ background-color: rgba(250, 204, 21, 0.36); }}',
+        '::highlight(mica-green) {{ background-color: rgba(52, 211, 153, 0.34); }}',
+        '::highlight(mica-blue) {{ background-color: rgba(56, 189, 248, 0.34); }}',
+        '::highlight(mica-rose) {{ background-color: rgba(251, 113, 133, 0.36); }}',
+        '::highlight(mica-focus) {{ background-color: rgba(251, 191, 36, 0.65); text-decoration: underline solid #f59e0b 2px; }}'
+      ].join('\n');
       root.appendChild(hlStyle);
     }}
+  }}
+
+  function collectTextRuns() {{
+    var runs = [];
+    var full = '';
+    if (!document.body || typeof document.createTreeWalker !== 'function') {{
+      return {{ runs: runs, fullText: full }};
+    }}
+    var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {{
+      acceptNode: function (node) {{
+        var p = node.parentNode;
+        if (!p || p.nodeType !== 1) return NodeFilter.FILTER_REJECT;
+        var tag = p.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEXTAREA') {{
+          return NodeFilter.FILTER_REJECT;
+        }}
+        if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      }}
+    }});
+    var node;
+    while ((node = walker.nextNode())) {{
+      var val = node.nodeValue || '';
+      var start = full.length;
+      full += val;
+      runs.push({{ node: node, start: start, end: full.length }});
+    }}
+    return {{ runs: runs, fullText: full }};
+  }}
+
+  function createRangeFromOffsets(runs, startOffset, endOffset) {{
+    if (!runs || runs.length === 0 || endOffset <= startOffset) return null;
+    var startNode = null;
+    var startOff = 0;
+    var endNode = null;
+    var endOff = 0;
+    for (var i = 0; i < runs.length; i++) {{
+      var r = runs[i];
+      if (!startNode && startOffset >= r.start && startOffset <= r.end) {{
+        startNode = r.node;
+        startOff = startOffset - r.start;
+      }}
+      if (endOffset >= r.start && endOffset <= r.end) {{
+        endNode = r.node;
+        endOff = endOffset - r.start;
+        break;
+      }}
+    }}
+    if (!startNode || !endNode) return null;
+    try {{
+      var range = document.createRange();
+      range.setStart(startNode, startOff);
+      range.setEnd(endNode, endOff);
+      return range;
+    }} catch (_e) {{
+      return null;
+    }}
+  }}
+
+  function scoreMatch(fullText, idx, exactLen, prefix, suffix) {{
+    var score = 0;
+    if (prefix) {{
+      var before = fullText.slice(Math.max(0, idx - prefix.length), idx);
+      if (before === prefix) score += prefix.length * 2;
+      else if (before.slice(-8) === prefix.slice(-8)) score += 6;
+    }}
+    if (suffix) {{
+      var after = fullText.slice(idx + exactLen, idx + exactLen + suffix.length);
+      if (after === suffix) score += suffix.length * 2;
+      else if (after.slice(0, 8) === suffix.slice(0, 8)) score += 6;
+    }}
+    return score;
+  }}
+
+  function findBestRangeForSelector(runs, fullText, selector) {{
+    if (!selector || !selector.exact) return null;
+    var exact = String(selector.exact);
+    var prefix = selector.prefix ? String(selector.prefix) : '';
+    var suffix = selector.suffix ? String(selector.suffix) : '';
+    var pos = 0;
+    var bestIdx = -1;
+    var bestScore = -1;
+
+    while (pos <= fullText.length) {{
+      var hit = fullText.indexOf(exact, pos);
+      if (hit === -1) break;
+      var sc = scoreMatch(fullText, hit, exact.length, prefix, suffix);
+      if (sc > bestScore) {{
+        bestScore = sc;
+        bestIdx = hit;
+      }}
+      pos = hit + 1;
+    }}
+
+    if (bestIdx !== -1) {{
+      return createRangeFromOffsets(runs, bestIdx, bestIdx + exact.length);
+    }}
+
+    // Fallback when selection spanned formatted HTML whitespace
+    var trimmed = exact.trim();
+    if (trimmed && trimmed !== exact) {{
+      var fallbackHit = fullText.indexOf(trimmed);
+      if (fallbackHit !== -1) {{
+        return createRangeFromOffsets(runs, fallbackHit, fallbackHit + trimmed.length);
+      }}
+    }}
+    return null;
+  }}
+
+  function applyAnnotations() {{
+    annotationRangeById = Object.create(null);
+    if (typeof CSS === 'undefined' || !('highlights' in CSS) || typeof Highlight === 'undefined') {{
+      return;
+    }}
+    var colors = ['yellow', 'green', 'blue', 'rose'];
+    var buckets = {{ yellow: [], green: [], blue: [], rose: [] }};
+    var collected = collectTextRuns();
+
+    for (var i = 0; i < currentAnnotations.length; i++) {{
+      var ann = currentAnnotations[i];
+      if (!ann || !ann.selector) continue;
+      var range = findBestRangeForSelector(collected.runs, collected.fullText, ann.selector);
+      if (!range) continue;
+      annotationRangeById[ann.id] = range;
+      var c = buckets[ann.color] ? ann.color : 'yellow';
+      buckets[c].push(range);
+    }}
+
+    for (var j = 0; j < colors.length; j++) {{
+      var name = colors[j];
+      var key = 'mica-' + name;
+      if (buckets[name].length > 0) {{
+        CSS.highlights.set(key, new Highlight(...buckets[name]));
+      }} else {{
+        CSS.highlights.delete(key);
+      }}
+    }}
+  }}
+
+  function computeRangeOffset(runs, container, offset) {{
+    for (var i = 0; i < runs.length; i++) {{
+      if (runs[i].node === container) {{
+        return runs[i].start + offset;
+      }}
+    }}
+    return -1;
+  }}
+
+  var selectionTimer = null;
+  function handleSelectionReport() {{
+    if (selectionTimer) clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(function () {{
+      var sel = window.getSelection ? window.getSelection() : null;
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {{
+        postToHost('selection-clear', {{}});
+        return;
+      }}
+      var exact = sel.toString();
+      if (!exact || !exact.trim()) {{
+        postToHost('selection-clear', {{}});
+        return;
+      }}
+      var range = sel.getRangeAt(0);
+      var rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {{
+        postToHost('selection-clear', {{}});
+        return;
+      }}
+      var collected = collectTextRuns();
+      var startOff = computeRangeOffset(collected.runs, range.startContainer, range.startOffset);
+      var prefix = '';
+      var suffix = '';
+      if (startOff >= 0) {{
+        prefix = collected.fullText.slice(Math.max(0, startOff - 32), startOff);
+        suffix = collected.fullText.slice(startOff + exact.length, startOff + exact.length + 32);
+      }}
+      postToHost('selection-change', {{
+        selector: {{
+          type: 'TextQuoteSelector',
+          exact: exact,
+          prefix: prefix || undefined,
+          suffix: suffix || undefined
+        }},
+        rect: {{
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height
+        }}
+      }});
+    }}, 45);
   }}
 
   var observerTimer = null;
@@ -225,11 +431,21 @@ pub fn build_bridge_script(
     applyDarkMode(CONFIG.darkMode || 'original');
     initCustomHighlightHook();
     collectOutlineAndText();
+    applyAnnotations();
+
+    document.addEventListener('mouseup', handleSelectionReport);
+    document.addEventListener('keyup', handleSelectionReport);
+    window.addEventListener('scroll', function () {{
+      postToHost('selection-clear', {{}});
+    }}, true);
 
     if (typeof MutationObserver !== 'undefined' && document.body) {{
       var observer = new MutationObserver(function () {{
         if (observerTimer) clearTimeout(observerTimer);
-        observerTimer = setTimeout(collectOutlineAndText, 400);
+        observerTimer = setTimeout(function () {{
+          collectOutlineAndText();
+          applyAnnotations();
+        }}, 400);
       }});
       observer.observe(document.body, {{
         childList: true,
@@ -245,7 +461,10 @@ pub fn build_bridge_script(
     setupObservers();
   }}
   window.addEventListener('load', function () {{
-    setTimeout(collectOutlineAndText, 250);
+    setTimeout(function () {{
+      collectOutlineAndText();
+      applyAnnotations();
+    }}, 250);
   }});
 
   window.addEventListener('message', function (event) {{
@@ -261,6 +480,36 @@ pub fn build_bridge_script(
       var idx = data.payload && data.payload.index;
       if (typeof idx === 'number' && headingEls[idx]) {{
         headingEls[idx].scrollIntoView({{ behavior: 'smooth', block: 'start' }});
+      }}
+    }} else if (data.type === 'set-annotations') {{
+      currentAnnotations = (data.payload && Array.isArray(data.payload.annotations))
+        ? data.payload.annotations
+        : [];
+      applyAnnotations();
+    }} else if (data.type === 'clear-selection') {{
+      if (window.getSelection) {{
+        window.getSelection().removeAllRanges();
+      }}
+      postToHost('selection-clear', {{}});
+    }} else if (data.type === 'scroll-to-annotation') {{
+      var annId = data.payload && data.payload.id;
+      if (annId && !annotationRangeById[annId]) {{
+        applyAnnotations();
+      }}
+      var targetRange = annId ? annotationRangeById[annId] : null;
+      if (targetRange) {{
+        var node = targetRange.startContainer;
+        var el = node && node.nodeType === 3 ? node.parentElement : node;
+        if (el && typeof el.scrollIntoView === 'function') {{
+          el.scrollIntoView({{ behavior: 'smooth', block: 'center' }});
+        }}
+        if (typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined') {{
+          CSS.highlights.set('mica-focus', new Highlight(targetRange));
+          if (focusTimer) clearTimeout(focusTimer);
+          focusTimer = setTimeout(function () {{
+            CSS.highlights.delete('mica-focus');
+          }}, 1400);
+        }}
       }}
     }}
   }});

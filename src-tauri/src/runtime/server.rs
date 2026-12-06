@@ -267,8 +267,8 @@ fn handle_http_request(
 
         let sidecar = read_sidecar_if_exists(&record.abs_path).or(record.sidecar);
         let bridge_tag = match sidecar.as_ref() {
-            Some(sc) => build_bridge_script(&doc_id, &token, &sc.state, sc.dark_mode),
-            None => build_bridge_script(&doc_id, &token, &Default::default(), Default::default()),
+            Some(sc) => build_bridge_script(&doc_id, &token, &sc.state, sc.dark_mode, &sc.annotations),
+            None => build_bridge_script(&doc_id, &token, &Default::default(), Default::default(), &[]),
         };
 
         let out_html = if record.kind == DocKind::Jsx {

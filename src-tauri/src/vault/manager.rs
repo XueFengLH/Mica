@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use crate::indexer::search_index::{IndexDocumentInput, SearchIndex};
 use crate::models::{
-    BacklinkItem, CreateNoteResponse, DocDetailResponse, DocKind, DocMetaUpdate, DocNetworkStats,
-    ExportResult, ImportHtmlPayload, ImportHtmlResponse, MicaSidecar, NetworkMode,
+    AnnotationItem, BacklinkItem, CreateNoteResponse, DocDetailResponse, DocKind, DocMetaUpdate,
+    DocNetworkStats, ExportResult, ImportHtmlPayload, ImportHtmlResponse, MicaSidecar, NetworkMode,
     SearchResultItem, VaultDocSummary, VaultFileNode, VaultSnapshot,
 };
 use crate::runtime::asset_proxy::{AssetCacheProxy, ReqwestAssetFetcher};
@@ -453,6 +453,23 @@ impl VaultManager {
         let note_text = read_companion_note(&abs_canon);
         let has_note =
             get_companion_note_path(&abs_canon).is_file() && !note_text.trim().is_empty();
+        let search_note_text = if sidecar.annotations.is_empty() {
+            note_text
+        } else {
+            let mut parts = Vec::with_capacity(1 + sidecar.annotations.len() * 2);
+            if !note_text.trim().is_empty() {
+                parts.push(note_text);
+            }
+            for ann in &sidecar.annotations {
+                if !ann.selector.exact.trim().is_empty() {
+                    parts.push(ann.selector.exact.trim().to_string());
+                }
+                if let Some(note) = ann.note.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                    parts.push(note.to_string());
+                }
+            }
+            parts.join("\n")
+        };
         let body_text = self
             .rendered_text_cache
             .get(&sidecar.doc_id)
@@ -471,7 +488,7 @@ impl VaultManager {
                 tags: &sidecar.tags,
                 prompt: sidecar.prompt.as_deref(),
                 body_text: &body_text,
-                note_text: &note_text,
+                note_text: &search_note_text,
                 sha256: &sha256,
                 updated_at: &updated_at,
             })?;
@@ -843,6 +860,49 @@ impl VaultManager {
         }
         save_sidecar(&rec.abs_path, &current)?;
         self.index_artifact_file(&rec.abs_path)?;
+        self.get_doc_detail(doc_id)
+    }
+
+    pub fn save_doc_annotations(
+        &mut self,
+        doc_id: &str,
+        annotations: Vec<AnnotationItem>,
+    ) -> Result<Option<DocDetailResponse>, String> {
+        let Some(rec) = self.resolve_doc(doc_id) else {
+            return Ok(None);
+        };
+        if rec.kind == DocKind::Markdown {
+            return Ok(None);
+        }
+        let mut current = load_or_create_sidecar(&rec.abs_path, InitialSidecarMeta::default())?;
+        current.annotations = annotations;
+        save_sidecar(&rec.abs_path, &current)?;
+        self.index_artifact_file(&rec.abs_path)?;
+        self.get_doc_detail(doc_id)
+    }
+
+    pub fn read_doc_source(&self, doc_id: &str) -> Result<String, String> {
+        let rec = self
+            .resolve_doc(doc_id)
+            .ok_or_else(|| "Document not found".to_string())?;
+        fs::read_to_string(&rec.abs_path).map_err(|e| e.to_string())
+    }
+
+    pub fn write_doc_source(
+        &mut self,
+        doc_id: &str,
+        content: &str,
+    ) -> Result<Option<DocDetailResponse>, String> {
+        let Some(rec) = self.resolve_doc(doc_id) else {
+            return Ok(None);
+        };
+        atomic_write(&rec.abs_path, content.as_bytes())?;
+        if rec.kind == DocKind::Markdown {
+            self.index_markdown_file(&rec.abs_path)?;
+        } else {
+            self.rendered_text_cache.remove(&rec.doc_id);
+            self.index_artifact_file(&rec.abs_path)?;
+        }
         self.get_doc_detail(doc_id)
     }
 
@@ -1474,5 +1534,69 @@ mod tests {
         assert!(!after_del.docs.iter().any(|d| d.doc_id == original_doc_id));
         assert!(!vault.join("AI与深度学习/子专题/注意力机制图解.mica.json").exists());
         assert!(!vault.join("AI与深度学习/子专题/注意力机制图解.note.md").exists());
+    }
+
+    #[test]
+    fn annotations_and_source_hot_edit_are_persisted_and_indexed() {
+        use crate::models::{AnnotationItem, TextQuoteSelector};
+
+        let dir = tempdir().unwrap();
+        let vault = dir.path();
+
+        let mut mgr = make_manager();
+        mgr.open(vault).unwrap();
+
+        let imported = mgr
+            .import_html(&ImportHtmlPayload {
+                html: "<html><head><title>批注热修测试</title></head><body><p>旧版正文内容</p></body></html>".into(),
+                filename: Some("ann-hot".into()),
+                target_dir: None,
+                prompt: None,
+                source_model: Some("Claude".into()),
+                tags: None,
+                format: None,
+            })
+            .unwrap();
+        let doc_id = imported.doc_id.clone();
+
+        let ann = AnnotationItem {
+            id: "ann-1".into(),
+            color: "yellow".into(),
+            note: Some("核心推导关键句".into()),
+            selector: TextQuoteSelector {
+                kind: "TextQuoteSelector".into(),
+                exact: "旧版正文内容".into(),
+                prefix: None,
+                suffix: None,
+            },
+            created_at: "2026-12-06T12:00:00Z".into(),
+            updated_at: "2026-12-06T12:00:00Z".into(),
+        };
+        let detail = mgr
+            .save_doc_annotations(&doc_id, vec![ann])
+            .unwrap()
+            .expect("detail should exist");
+        assert_eq!(detail.sidecar.as_ref().unwrap().annotations.len(), 1);
+
+        let ann_hits = mgr.search("核心推导").unwrap();
+        assert!(ann_hits.iter().any(|r| r.doc_id == doc_id));
+
+        let raw = mgr.read_doc_source(&doc_id).unwrap();
+        assert!(raw.contains("旧版正文内容"));
+
+        let updated_html =
+            "<html><head><title>批注热修测试</title></head><body><p>全新热修公式内容</p></body></html>";
+        let after_edit = mgr
+            .write_doc_source(&doc_id, updated_html)
+            .unwrap()
+            .expect("updated detail");
+        assert_eq!(mgr.read_doc_source(&doc_id).unwrap(), updated_html);
+        assert_ne!(
+            after_edit.sidecar.unwrap().sha256,
+            detail.sidecar.unwrap().sha256
+        );
+
+        let source_hits = mgr.search("热修公式").unwrap();
+        assert!(source_hits.iter().any(|r| r.doc_id == doc_id));
     }
 }

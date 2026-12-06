@@ -53,6 +53,7 @@ interface VaultStoreState {
   deleteItem: (relPath: string) => Promise<boolean>
   updateDocMeta: (docId: string, patch: DocMetaUpdate) => Promise<void>
   saveNote: (docId: string, content: string) => Promise<void>
+  appendQuoteToNote: (docId: string, quote: string, note?: string) => Promise<void>
   setNetworkMode: (mode: NetworkMode) => Promise<void>
   setNetworkStats: (stats: DocNetworkStats) => void
   toggleTagFilter: (tag: string) => void
@@ -243,6 +244,21 @@ export const useVaultStore = create<VaultStoreState>((set, get) => ({
 
   saveNote: async (docId, content) => {
     await window.mica.writeNote(docId, content)
+  },
+
+  appendQuoteToNote: async (docId, quote, note) => {
+    const cleanQuote = quote.replace(/\r?\n/g, '\n> ').trim()
+    if (!cleanQuote) return
+    const existing = await window.mica.readNote(docId)
+    const parts = [`> ${cleanQuote}`]
+    if (note && note.trim()) {
+      parts.push(`\n- **批注**：${note.trim()}`)
+    }
+    const block = parts.join('\n')
+    const separator = existing.trim().length > 0 ? (existing.endsWith('\n\n') ? '' : existing.endsWith('\n') ? '\n' : '\n\n') : ''
+    const next = `${existing}${separator}${block}\n`
+    await window.mica.writeNote(docId, next)
+    set({ infoMessage: '已摘录到伴随笔记' })
   },
 
   setNetworkMode: async (mode) => {

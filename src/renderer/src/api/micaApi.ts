@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { openPath } from '@tauri-apps/plugin-opener'
 import type {
+  AnnotationItem,
   BacklinkItem,
   DocDetailResponse,
   DocMetaUpdate,
@@ -35,6 +36,12 @@ export interface MicaApi {
   getDocDetail: (docId: string) => Promise<DocDetailResponse | null>
   updateDocMeta: (docId: string, patch: DocMetaUpdate) => Promise<DocDetailResponse | null>
   saveDocState: (docId: string, state: Record<string, string>) => Promise<void>
+  saveDocAnnotations: (
+    docId: string,
+    annotations: AnnotationItem[]
+  ) => Promise<DocDetailResponse | null>
+  readDocSource: (docId: string) => Promise<string>
+  writeDocSource: (docId: string, content: string) => Promise<DocDetailResponse | null>
   updateRenderedText: (docId: string, text: string) => Promise<void>
   readNote: (docId: string) => Promise<string>
   writeNote: (docId: string, content: string) => Promise<void>
@@ -142,6 +149,11 @@ export function initMicaApi(): void {
       invoke<DocDetailResponse | null>('update_doc_meta', { docId, patch }),
     saveDocState: (docId, docState) =>
       invoke<void>('save_doc_state', { docId, docState }),
+    saveDocAnnotations: (docId, annotations) =>
+      invoke<DocDetailResponse | null>('save_doc_annotations', { docId, annotations }),
+    readDocSource: (docId) => invoke<string>('read_doc_source', { docId }),
+    writeDocSource: (docId, content) =>
+      invoke<DocDetailResponse | null>('write_doc_source', { docId, content }),
     updateRenderedText: (docId, text) =>
       invoke<void>('update_rendered_text', { docId, text }),
     readNote: (docId) => invoke<string>('read_note', { docId }),
