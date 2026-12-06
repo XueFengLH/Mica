@@ -260,6 +260,7 @@ pub fn run() {
             commands::load_canvas_board,
             commands::save_canvas_board,
             commands::get_clipper_info,
+            commands::check_latest_release,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

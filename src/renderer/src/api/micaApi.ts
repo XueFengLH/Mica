@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { open, save } from '@tauri-apps/plugin-dialog'
-import { openPath } from '@tauri-apps/plugin-opener'
+import { openPath, openUrl } from '@tauri-apps/plugin-opener'
 import type {
   AnnotationItem,
   BacklinkItem,
@@ -16,6 +16,7 @@ import type {
   KnowledgeGraph,
   NetworkMode,
   SearchResultItem,
+  UpdateCheckResult,
   VaultSnapshot
 } from '../../../shared/types'
 
@@ -62,6 +63,8 @@ export interface MicaApi {
   loadCanvasBoard: () => Promise<unknown | null>
   saveCanvasBoard: (board: unknown) => Promise<void>
   getClipperInfo: () => Promise<ClipperInfo>
+  checkLatestRelease: () => Promise<UpdateCheckResult>
+  openExternalUrl: (url: string) => Promise<void>
   updateRenderedText: (docId: string, text: string) => Promise<void>
   readNote: (docId: string) => Promise<string>
   writeNote: (docId: string, content: string) => Promise<void>
@@ -194,6 +197,8 @@ export function initMicaApi(): void {
     loadCanvasBoard: () => invoke<unknown | null>('load_canvas_board'),
     saveCanvasBoard: (board) => invoke<void>('save_canvas_board', { board }),
     getClipperInfo: () => invoke<ClipperInfo>('get_clipper_info'),
+    checkLatestRelease: () => invoke<UpdateCheckResult>('check_latest_release'),
+    openExternalUrl: (url) => openUrl(url),
     updateRenderedText: (docId, text) =>
       invoke<void>('update_rendered_text', { docId, text }),
     readNote: (docId) => invoke<string>('read_note', { docId }),

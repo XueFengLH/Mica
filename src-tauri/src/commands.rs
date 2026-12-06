@@ -6,8 +6,10 @@ use tauri::{AppHandle, Emitter, State};
 use crate::models::{
     AnnotationItem, BacklinkItem, CacheStats, ClipperInfo, CreateNoteResponse, DocDetailResponse,
     DocMetaUpdate, DocNetworkStats, DocVersionItem, ExportResult, ImportHtmlPayload,
-    ImportHtmlResponse, KnowledgeGraph, NetworkMode, SearchResultItem, VaultSnapshot,
+    ImportHtmlResponse, KnowledgeGraph, NetworkMode, SearchResultItem, UpdateCheckResult,
+    VaultSnapshot,
 };
+use crate::runtime::asset_proxy::build_http_client;
 use crate::vault::manager::VaultManager;
 
 pub struct AppState {
@@ -554,5 +556,191 @@ pub fn get_clipper_info(state: State<'_, AppState>) -> ClipperInfo {
         port: state.server_port,
         token: state.clipper_token.clone(),
         endpoint: format!("http://127.0.0.1:{}/__mica_clipper/import", state.server_port),
+    }
+}
+
+fn parse_version_parts(raw: &str) -> Vec<u64> {
+    let stripped = raw.trim().trim_start_matches(['v', 'V']);
+    let core = stripped.split(['-', '+']).next().unwrap_or("");
+    core.split('.')
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse::<u64>().unwrap_or(0))
+        .collect()
+}
+
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    let cur = parse_version_parts(current);
+    let lat = parse_version_parts(latest);
+    if lat.is_empty() {
+        return false;
+    }
+    let len = cur.len().max(lat.len());
+    for i in 0..len {
+        let c = *cur.get(i).unwrap_or(&0);
+        let l = *lat.get(i).unwrap_or(&0);
+        if l != c {
+            return l > c;
+        }
+    }
+    false
+}
+
+pub fn parse_release_tag_from_location(location: &str) -> Option<String> {
+    let (_, after) = location.split_once("/releases/tag/")?;
+    let clean = after
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('/')
+        .trim();
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean.to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn check_latest_release() -> Result<UpdateCheckResult, String> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<UpdateCheckResult, String> {
+        let current = env!("CARGO_PKG_VERSION").to_string();
+        let api_url = "https://api.github.com/repos/XueFengLH/Mica/releases/latest";
+        let fallback_url = "https://github.com/XueFengLH/Mica/releases/latest";
+
+        let primary_err: String = match build_http_client(15, true) {
+            Ok(client) => match client
+                .get(api_url)
+                .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+                .send()
+            {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_success() {
+                        let parsed = resp
+                            .text()
+                            .map_err(|e| format!("读取 GitHub API 响应失败: {}", e))
+                            .and_then(|body| {
+                                serde_json::from_str::<serde_json::Value>(&body)
+                                    .map_err(|e| format!("解析 GitHub API 响应失败: {}", e))
+                            });
+                        match parsed {
+                            Ok(val) => {
+                                if let Some(tag_name) =
+                                    val.get("tag_name").and_then(|v| v.as_str())
+                                {
+                                    let latest =
+                                        tag_name.trim().trim_start_matches(['v', 'V']).to_string();
+                                    if !latest.is_empty() {
+                                        let release_url = val
+                                            .get("html_url")
+                                            .and_then(|v| v.as_str())
+                                            .map(str::to_string)
+                                            .unwrap_or_else(|| fallback_url.to_string());
+                                        let published_at = val
+                                            .get("published_at")
+                                            .and_then(|v| v.as_str())
+                                            .map(str::to_string);
+                                        return Ok(UpdateCheckResult {
+                                            has_update: is_newer_version(&current, &latest),
+                                            current_version: current,
+                                            latest_version: latest,
+                                            release_url,
+                                            published_at,
+                                        });
+                                    }
+                                }
+                                "GitHub API 响应缺少 tag_name".to_string()
+                            }
+                            Err(msg) => msg,
+                        }
+                    } else {
+                        format!("GitHub API 返回 HTTP {}", status.as_u16())
+                    }
+                }
+                Err(e) => format!("请求 GitHub API 失败: {}", e),
+            },
+            Err(e) => format!("初始化 HTTP 客户端失败: {}", e),
+        };
+
+        // Fallback: follow_redirects=false on releases/latest avoids unauthenticated API rate limits.
+        let fallback_err: String = match build_http_client(15, false) {
+            Ok(client) => match client.get(fallback_url).send() {
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    if (300..400).contains(&status) {
+                        if let Some(loc) = resp
+                            .headers()
+                            .get(reqwest::header::LOCATION)
+                            .and_then(|v| v.to_str().ok())
+                        {
+                            if let Some(tag) = parse_release_tag_from_location(loc) {
+                                let latest =
+                                    tag.trim().trim_start_matches(['v', 'V']).to_string();
+                                if !latest.is_empty() {
+                                    let release_url = if loc.starts_with("http") {
+                                        loc.to_string()
+                                    } else {
+                                        format!(
+                                            "https://github.com/XueFengLH/Mica/releases/tag/v{}",
+                                            latest
+                                        )
+                                    };
+                                    return Ok(UpdateCheckResult {
+                                        has_update: is_newer_version(&current, &latest),
+                                        current_version: current,
+                                        latest_version: latest,
+                                        release_url,
+                                        published_at: None,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    format!("GitHub Releases 返回 HTTP {}", status)
+                }
+                Err(e) => format!("请求 GitHub Releases 失败: {}", e),
+            },
+            Err(e) => format!("初始化回退客户端失败: {}", e),
+        };
+
+        Err(format!("{}；{}", primary_err, fallback_err))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compares_semver_versions() {
+        assert!(!is_newer_version("0.4.0", "v0.4.0"));
+        assert!(!is_newer_version("0.4.0", "0.3.9"));
+        assert!(is_newer_version("0.4.0", "v0.4.1"));
+        assert!(is_newer_version("0.4.0", "v0.10.0"));
+        assert!(is_newer_version("0.4.0", "1.0.0"));
+    }
+
+    #[test]
+    fn parses_release_tag_from_redirect_location() {
+        assert_eq!(
+            parse_release_tag_from_location(
+                "https://github.com/XueFengLH/Mica/releases/tag/v0.4.0"
+            )
+            .as_deref(),
+            Some("v0.4.0")
+        );
+        assert_eq!(
+            parse_release_tag_from_location(
+                "https://github.com/XueFengLH/Mica/releases/tag/v0.4.1?ref=1"
+            )
+            .as_deref(),
+            Some("v0.4.1")
+        );
+        assert_eq!(
+            parse_release_tag_from_location("https://github.com/XueFengLH/Mica/releases"),
+            None
+        );
     }
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Check, Copy, Eye, EyeOff, Globe, Keyboard, RefreshCw, Settings, Trash2, X } from 'lucide-react'
+import { Check, Copy, ExternalLink, Eye, EyeOff, Globe, Keyboard, RefreshCw, Settings, Trash2, X } from 'lucide-react'
 import type { CacheStats, ClipperInfo, NetworkMode } from '../../../shared/types'
 import { useVaultStore } from '../store/useVaultStore'
 
@@ -26,13 +26,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
   const [showToken, setShowToken] = useState(false)
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
-  const [updateMsg, setUpdateMsg] = useState<string | null>(null)
+  const [updateState, setUpdateState] = useState<{
+    kind: 'up-to-date' | 'available' | 'error'
+    message: string
+    releaseUrl?: string
+  } | null>(null)
+  const [currentVersion, setCurrentVersion] = useState(APP_VERSION)
 
   useEffect(() => {
     if (!open) return
     void window.mica.getCacheStats().then(setCacheStats).catch(() => {})
     void window.mica.getClipperInfo().then(setClipperInfo).catch(() => {})
-    setUpdateMsg(null)
+    setUpdateState(null)
   }, [open])
 
   if (!open) return null
@@ -48,21 +53,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true)
-    setUpdateMsg(null)
+    setUpdateState(null)
     try {
-      const resp = await fetch('https://api.github.com/repos/XueFengLH/Mica/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json' }
-      })
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
-      const data = (await resp.json()) as { tag_name?: string }
-      const latest = (data.tag_name ?? '').replace(/^v/i, '')
-      if (!latest || latest === APP_VERSION) {
-        setUpdateMsg(`当前已是最新版本 v${APP_VERSION}`)
+      const res = await window.mica.checkLatestRelease()
+      setCurrentVersion(res.currentVersion)
+      if (!res.hasUpdate) {
+        setUpdateState({
+          kind: 'up-to-date',
+          message: `当前已是最新版本 v${res.currentVersion}`
+        })
       } else {
-        setUpdateMsg(`发现新版本 v${latest}，可前往 GitHub Releases 下载`)
+        setUpdateState({
+          kind: 'available',
+          message: `发现新版本 v${res.latestVersion}，可前往 GitHub Releases 下载`,
+          releaseUrl: res.releaseUrl
+        })
       }
-    } catch {
-      setUpdateMsg('检查更新失败，请确认网络可访问 GitHub')
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      setUpdateState({
+        kind: 'error',
+        message: `检查更新失败：${reason}`
+      })
     } finally {
       setCheckingUpdate(false)
     }
@@ -231,7 +243,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
 
             <div className="flex items-center justify-between pt-2">
               <span className="text-zinc-400">
-                当前版本：<strong className="text-zinc-200">Mica v{APP_VERSION}</strong>
+                当前版本：<strong className="text-zinc-200">Mica v{currentVersion}</strong>
               </span>
               <button
                 type="button"
@@ -243,9 +255,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ open, onClose }) =
                 <span>检查最新版本</span>
               </button>
             </div>
-            {updateMsg && (
-              <div className="rounded-lg bg-[#16161a] px-3 py-2 text-[11.5px] text-amber-300">
-                {updateMsg}
+            {updateState && (
+              <div
+                className={`flex items-center justify-between gap-2 rounded-lg bg-[#16161a] px-3 py-2 text-[11.5px] ${
+                  updateState.kind === 'up-to-date'
+                    ? 'text-emerald-400'
+                    : updateState.kind === 'available'
+                      ? 'text-amber-300'
+                      : 'text-rose-300'
+                }`}
+              >
+                <span className="break-all">{updateState.message}</span>
+                {updateState.kind === 'available' && updateState.releaseUrl && (
+                  <button
+                    type="button"
+                    onClick={() => void window.mica.openExternalUrl(updateState.releaseUrl!)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded bg-amber-400/15 px-2 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-400/25"
+                  >
+                    <span>前往 GitHub 下载</span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                )}
               </div>
             )}
           </section>

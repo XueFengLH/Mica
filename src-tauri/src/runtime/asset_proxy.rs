@@ -50,17 +50,121 @@ pub trait AssetFetcher: Send + Sync {
     fn fetch(&self, url: &str) -> Result<FetchedHttpResponse, String>;
 }
 
+pub fn parse_windows_proxy_server(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let chosen = if trimmed.contains('=') {
+        let mut https_proxy: Option<&str> = None;
+        let mut http_proxy: Option<&str> = None;
+        for part in trimmed.split(';') {
+            let part = part.trim();
+            if let Some((proto, addr)) = part.split_once('=') {
+                let proto = proto.trim().to_ascii_lowercase();
+                let addr = addr.trim();
+                if addr.is_empty() {
+                    continue;
+                }
+                if proto == "https" && https_proxy.is_none() {
+                    https_proxy = Some(addr);
+                } else if proto == "http" && http_proxy.is_none() {
+                    http_proxy = Some(addr);
+                }
+            }
+        }
+        https_proxy.or(http_proxy)?
+    } else {
+        trimmed
+    };
+
+    normalize_http_proxy_url(chosen)
+}
+
+fn normalize_http_proxy_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{}", trimmed)
+    };
+    let lower = normalized.to_ascii_lowercase();
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
+        return None;
+    }
+    Url::parse(&normalized).ok().map(|u| u.to_string())
+}
+
+fn detect_system_proxy_url() -> Option<String> {
+    for var in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        if let Ok(val) = std::env::var(var) {
+            if let Some(proxy_url) = normalize_http_proxy_url(&val) {
+                return Some(proxy_url);
+            }
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        if let Ok(settings) =
+            hkcu.open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings")
+        {
+            let enabled: u32 = settings.get_value("ProxyEnable").unwrap_or(0);
+            if enabled == 1 {
+                if let Ok(server) = settings.get_value::<String, _>("ProxyServer") {
+                    if let Some(proxy_url) = parse_windows_proxy_server(&server) {
+                        return Some(proxy_url);
+                    }
+                }
+            }
+        }
+    }
+
+    None
+}
+
+pub fn build_http_client(timeout_secs: u64, follow_redirects: bool) -> Result<Client, String> {
+    let redirect_policy = if follow_redirects {
+        Policy::limited(10)
+    } else {
+        Policy::none()
+    };
+    let mut builder = Client::builder()
+        .redirect(redirect_policy)
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .user_agent(format!("Mica/{}", env!("CARGO_PKG_VERSION")));
+
+    if let Some(proxy_url) = detect_system_proxy_url() {
+        if let Ok(proxy) = reqwest::Proxy::all(&proxy_url) {
+            builder = builder.proxy(proxy);
+        }
+    }
+
+    builder.build().map_err(|e| e.to_string())
+}
+
 pub struct ReqwestAssetFetcher {
     client: Client,
 }
 
 impl ReqwestAssetFetcher {
     pub fn new() -> Self {
-        let client = Client::builder()
-            .redirect(Policy::none())
-            .timeout(std::time::Duration::from_secs(20))
-            .build()
-            .expect("failed to build reqwest client");
+        let client = build_http_client(20, false).expect("failed to build reqwest client");
         Self { client }
     }
 }
@@ -597,5 +701,26 @@ mod tests {
         let css = "@font-face{src:url('https://fonts.gstatic.com/s/inter.woff2')}";
         let css_out = rewrite_css_urls(css, "https://fonts.googleapis.com/css2");
         assert!(css_out.contains("/__mica_proxy?url=https%3A%2F%2Ffonts.gstatic.com"));
+    }
+
+    #[test]
+    fn parses_windows_proxy_server_variants() {
+        assert_eq!(
+            parse_windows_proxy_server("127.0.0.1:7897").as_deref(),
+            Some("http://127.0.0.1:7897/")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http://127.0.0.1:7897").as_deref(),
+            Some("http://127.0.0.1:7897/")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http=127.0.0.1:7897;https=127.0.0.1:7898").as_deref(),
+            Some("http://127.0.0.1:7898/")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("socks=127.0.0.1:1080"),
+            None
+        );
+        assert_eq!(parse_windows_proxy_server(""), None);
     }
 }

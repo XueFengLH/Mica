@@ -189,3 +189,11 @@ export interface ClipperInfo {
   token: string
   endpoint: string
 }
+
+export interface UpdateCheckResult {
+  currentVersion: string
+  latestVersion: string
+  hasUpdate: boolean
+  releaseUrl: string
+  publishedAt?: string
+}
